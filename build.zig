@@ -530,6 +530,8 @@ pub fn build(b: *std.Build) void {
     const pydebug = b.option(bool, "pydebug", "Enable Py_DEBUG runtime checks (default: false)") orelse false;
     const test_modules = b.option(bool, "test-modules", "Include CPython C test extension modules (default: true)") orelse true;
     const wasmtime_bin = b.option([]const u8, "wasmtime", "Path to wasmtime binary for run/test steps") orelse "wasmtime";
+    const host_python = b.option([]const u8, "host-python", "Path to host python3 binary for packaging step") orelse "python3";
+    const package_name = b.option([]const u8, "package-name", "Bundle and root .wasm stem for `zig build package` (default: python)") orelse "python";
     const test_args = b.option([]const []const u8, "test-arg", "Override default test suite args passed to `python -m test` (repeatable)");
     const zlib_prefix = b.option([]const u8, "zlib-prefix", "Prefix directory containing include/ and lib/ for zlib");
     const mpdecimal_prefix = b.option([]const u8, "mpdecimal-prefix", "Prefix directory containing include/ and lib/ for libmpdec (_decimal)");
@@ -931,6 +933,53 @@ pub fn build(b: *std.Build) void {
     }
     test_cmd.addPassthruArgs();
     test_step.dependOn(&test_cmd.step);
+
+    // -------------------------------------------------------------------------
+    // 7. Self-contained release packaging (`zig build package`)
+    // -------------------------------------------------------------------------
+    const package_step = b.step("package", "Package self-contained .tar.zst and .tar.zst.ghr release artifacts");
+    const pkg_cmd = b.addSystemCommand(&.{host_python});
+    // `addDirectoryArg` hashes the directory path string rather than recursive
+    // file contents, so mark the step side-effecting so edits under Lib/ or
+    // Include/ always repackage (compiled artifacts remain cached by Zig).
+    pkg_cmd.has_side_effects = true;
+    pkg_cmd.addFileArg(b.path("Platforms/WASI/_zig_package.py"));
+    pkg_cmd.addArgs(&.{ "--name", package_name });
+    pkg_cmd.addArg("--wasm");
+    pkg_cmd.addArtifactArg(python_exe);
+    pkg_cmd.addArg("--libpython");
+    pkg_cmd.addArtifactArg(libpython);
+    pkg_cmd.addArg("--pyconfig");
+    pkg_cmd.addFileArg(target_pyconfig.getOutputFile());
+    pkg_cmd.addArg("--sysconfig-py");
+    pkg_cmd.addFileArg(sysconfig_py_file);
+    pkg_cmd.addArg("--sysconfig-json");
+    pkg_cmd.addFileArg(sysconfig_json_file);
+    pkg_cmd.addArg("--build-details");
+    pkg_cmd.addFileArg(build_details_file);
+    pkg_cmd.addArg("--lib-dir");
+    pkg_cmd.addDirectoryArg(b.path("Lib"));
+    pkg_cmd.addArg("--include-dir");
+    pkg_cmd.addDirectoryArg(b.path("Include"));
+    pkg_cmd.addArg("--license");
+    pkg_cmd.addFileArg(b.path("LICENSE"));
+    pkg_cmd.addArg("--wasmtime-toml");
+    pkg_cmd.addFileArg(b.path("Platforms/WASI/wasmtime.toml"));
+    pkg_cmd.addArgs(&.{
+        "--py-version",
+        py_version,
+        "--target-arch",
+        if (is_wasm64) "wasm64" else "wasm32",
+    });
+    pkg_cmd.addArg("--out-archive");
+    const out_archive = pkg_cmd.addOutputFileArg(b.fmt("{s}.tar.zst", .{package_name}));
+    pkg_cmd.addArg("--out-sidecar");
+    const out_sidecar = pkg_cmd.addOutputFileArg(b.fmt("{s}.tar.zst.ghr", .{package_name}));
+
+    const install_archive = b.addInstallFile(out_archive, b.fmt("dist/{s}.tar.zst", .{package_name}));
+    const install_sidecar = b.addInstallFile(out_sidecar, b.fmt("dist/{s}.tar.zst.ghr", .{package_name}));
+    package_step.dependOn(&install_archive.step);
+    package_step.dependOn(&install_sidecar.step);
 }
 
 fn addWasmtimeRun(

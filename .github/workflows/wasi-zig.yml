@@ -1,0 +1,152 @@
+name: WASI 0.3 Zig Build
+
+on:
+  push:
+    branches:
+      - main
+      - 'wasi-p3-*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasi-zig-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_HOST_VERSION: "0.17.1"
+  LLVM_VERSION: "22.1.8-p1"
+  WAZIG_COMMIT: "3bd797530582f6b71de787d69ebedfd5700596d3"
+  GHR_VERSION: "v0.10.5"
+  WASMTIME_VERSION: "v51.0.2"
+
+jobs:
+  build-test-package:
+    name: "Build, test & package (${{ matrix.target }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: wasm32-wasip3
+            package_name: python
+          - target: wasm64-wasip3
+            package_name: python-wasm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ghr and Wasmtime
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/cataggar/ghr/main/install.sh \
+            | GHR_VERSION="${{ env.GHR_VERSION }}" GHR_NO_PATH_ADD=1 sh
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ghr install "bytecodealliance/wasmtime@${{ env.WASMTIME_VERSION }}"
+          wasmtime --version
+
+      - name: Restore cached cataggar/zig stage3-host compiler
+        id: cache-zig
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/stage3-host
+          key: wazig-stage3-host-v1-${{ runner.os }}-${{ env.WAZIG_COMMIT }}-${{ env.LLVM_VERSION }}
+
+      - name: Build native LLVM-enabled cataggar/zig (wazig) if not cached
+        if: steps.cache-zig.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/zig-bootstrap"
+          mkdir -p "$WORK"
+          curl -sSfL "https://github.com/cataggar/zig/releases/download/v${ZIG_HOST_VERSION}/zig-x86_64-linux-${ZIG_HOST_VERSION}.tar.xz" \
+            | tar -xJ -C "$WORK"
+          curl -sSfL "https://github.com/cataggar/llvm/releases/download/llvm-zig-${LLVM_VERSION}/llvm-zig-${LLVM_VERSION}-x86_64-linux.tar.xz" \
+            | tar -xJ -C "$WORK"
+          git init "$WORK/zig"
+          git -C "$WORK/zig" remote add origin https://github.com/cataggar/zig.git
+          git -C "$WORK/zig" fetch --depth 1 origin "$WAZIG_COMMIT"
+          git -C "$WORK/zig" checkout FETCH_HEAD
+          cd "$WORK/zig"
+          ZIG_LIB_DIR="$PWD/lib" "$WORK/zig-x86_64-linux-${ZIG_HOST_VERSION}/zig" build \
+            --prefix "$RUNNER_TEMP/stage3-host" \
+            --search-prefix "$WORK/llvm-zig-${LLVM_VERSION}-x86_64-linux" \
+            -Denable-llvm=true \
+            -Dstatic-llvm \
+            -Duse-zig-libcxx \
+            -Doptimize=ReleaseFast \
+            -Dstrip \
+            -Dno-langref
+
+      - name: Add stage3-host zig to PATH
+        shell: bash
+        run: |
+          echo "$RUNNER_TEMP/stage3-host/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/stage3-host/bin/zig" version
+
+      - name: Build libpython.a and python.wasm (${{ matrix.target }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
+          ls -lh zig-out/bin/ zig-out/lib/
+
+      - name: Smoke-test standalone Wasmtime execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          wasmtime run --config Platforms/WASI/wasmtime.toml --dir .::/ zig-out/bin/python.wasm \
+            -c "import sys; print(sys.version); print(sys.implementation._multiarch, sys._wasi_info)"
+
+      - name: Run WASI regression tests (${{ matrix.target }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build test -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
+
+      - name: Package release archive (.tar.zst + .tar.zst.ghr)
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build package \
+            -Dtarget=${{ matrix.target }} \
+            -Doptimize=ReleaseFast \
+            -Dpackage-name=${{ matrix.package_name }}
+          ls -lh zig-out/dist/
+
+      - name: Verify standalone extracted package outside repo checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_DIR="$RUNNER_TEMP/standalone-${{ matrix.target }}"
+          SIDECAR="$GITHUB_WORKSPACE/zig-out/dist/${{ matrix.package_name }}.tar.zst.ghr"
+          rm -rf "$PKG_DIR"
+          mkdir -p "$PKG_DIR"
+          zstd -dc "$GITHUB_WORKSPACE/zig-out/dist/${{ matrix.package_name }}.tar.zst" | tar -xf - -C "$PKG_DIR"
+          cat "$SIDECAR"
+          cd "$PKG_DIR"
+          wasmtime run \
+            --config "$PKG_DIR/wasmtime.toml" \
+            --dir "$PKG_DIR/Lib::/lib/python3.16" \
+            "$PKG_DIR/${{ matrix.package_name }}.wasm" \
+            -c "import sys, json, hashlib, hmac, sysconfig, xml.etree.ElementTree as ET, unicodedata, datetime; assert not sysconfig.is_python_build(); print(sys.version); print('standalone-ok', sysconfig.get_platform(), ET.fromstring('<ok/>').tag, hashlib.sha256(b'ok').hexdigest()[:8])"
+
+      - name: Upload packaged release artifacts
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cpython-${{ matrix.target }}
+          path: |
+            zig-out/dist/${{ matrix.package_name }}.tar.zst
+            zig-out/dist/${{ matrix.package_name }}.tar.zst.ghr
