@@ -3,3 +3,12 @@
 [wasm]
 # 32 MiB; big enough for the test suite to pass under a debug build.
 max-wasm-stack = 33_554_432
+async-stack-size = 67_108_864
+component-model-async = true
+component-model-async-stackful = true
+component-model-more-async-builtins = true
+component-model-error-context = true
+component-model-memory64 = true
+
+[wasi]
+p3 = true

@@ -193,6 +193,10 @@ Python/frozen_modules/MANIFEST
 AGENTS.local.md
 CLAUDE.local.md
 
+# Zig build outputs and cache
+/.zig-cache/
+/zig-out/
+
 #### main branch only stuff below this line, things to backport go above. ####
 # main branch only: ABI files are not checked/maintained.
 Doc/data/python*.abi

@@ -186,7 +186,7 @@ time_clockid_converter(PyObject *obj, clockid_t *p)
 {
 #ifdef _AIX
     long long clk_id = PyLong_AsLongLong(obj);
-#elif defined(__DragonFly__) || defined(__CYGWIN__)
+#elif defined(__DragonFly__) || defined(__CYGWIN__) || (defined(__wasi__) && defined(__wasm64__))
     long clk_id = PyLong_AsLong(obj);
 #else
     int clk_id = PyLong_AsInt(obj);
@@ -349,7 +349,7 @@ time_clock_getres_impl(PyObject *module, int clk_id)
     int ret;
     struct timespec tp;
 
-    ret = clock_getres((clockid_t)clk_id, &tp);
+    ret = clock_getres((clockid_t)(intptr_t)clk_id, &tp);
     if (ret != 0) {
         PyErr_SetFromErrno(PyExc_OSError);
         return -1.0;
