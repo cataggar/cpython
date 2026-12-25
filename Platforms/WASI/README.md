@@ -58,6 +58,22 @@ podman pull ghcr.io/python/wasicontainer:latest
 The `latest` image contains the WASI SDK versions required by all supported
 CPython branches.
 
+### Building with wazig
+
+`build.zig` is another way to build for WASI 0.3. It needs only
+[wazig](https://github.com/wazig-dev/wazig) v1.0.0-beta.2 or newer and Wasmtime
+52 or newer, not the WASI SDK, `make`, or a build Python:
+
+```shell
+wazig build -Doptimize=ReleaseFast
+wazig build run -Doptimize=ReleaseFast -- -c "import sys; print(sys.version)"
+wazig build test -Doptimize=ReleaseFast
+```
+
+The first command writes `python.wasm`, `libpython.a`, and the headers to
+`zig-out/`. The target is `wasm32-wasip3` unless you pass
+`-Dtarget=wasm64-wasip3`. `wazig build --help` lists the other options.
+
 ### Development loop
 
 The common way to get started is to first do a full build:

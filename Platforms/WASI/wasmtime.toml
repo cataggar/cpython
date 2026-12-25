@@ -3,7 +3,16 @@
 [wasm]
 # 32 MiB; big enough for the test suite to pass under a debug build.
 max-wasm-stack = 33_554_432
+async-stack-size = 67_108_864
+component-model-async = true
+component-model-async-stackful = true
+component-model-more-async-builtins = true
+component-model-error-context = true
+component-model-memory64 = true
 # WASI SDK 35's wasi-libc enables cooperative threads, which use
 # `context.set 1` and so need the component model threading feature
 # (Wasmtime 51 or newer).
 component-model-threading = true
+
+[wasi]
+p3 = true

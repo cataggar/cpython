@@ -1,0 +1,22 @@
+.{
+    .name = .cpython,
+    .version = "3.16.0-alpha.3",
+    .fingerprint = 0x3224901dad52ed64,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "Include",
+        "Lib",
+        "Modules",
+        "Objects",
+        "Parser",
+        "Platforms/WASI",
+        "Programs",
+        "Python",
+        "Tools/freeze/flag.py",
+        "pyconfig.h.in",
+        "LICENSE",
+    },
+}
