@@ -42,7 +42,7 @@ interface units {
 interface convert {
   use units.{length, unit};
 
-  to-meters: func(l: length) -> length;
+  to-meters: func(distance: length) -> length;
   parse: func(name: string) -> option<unit>;
 }
 
