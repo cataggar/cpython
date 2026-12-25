@@ -59,6 +59,10 @@ class BaseSelectorTestCase:
         rd, wr = socketpair()
         self.addCleanup(rd.close)
         self.addCleanup(wr.close)
+        if support.is_wasi:
+            # A new connection is not ready to write to at once.
+            for sock in rd, wr:
+                select.select([], [sock], [], support.SHORT_TIMEOUT)
         return rd, wr
 
     def test_register(self):
