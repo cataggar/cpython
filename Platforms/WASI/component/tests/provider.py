@@ -53,6 +53,9 @@ class Echo(exports.Echo):
         assert all(type(point) is Point for point in p)
         return p[::-1]
 
+    def first(self, p):
+        return p[0] if p else None
+
     def other_color(self, c):
         return Color.DARK_GREEN if c is Color.RED else Color.RED
 

@@ -342,6 +342,7 @@ fn addTests(b: *std.Build, step: *Step, python: Python) void {
     const composed = compose.addOutputFileArg("composed.wasm");
     compose.addArtifactArg(caller);
     expectCall(b, step, python, composed, "run()", "ok(\"passed\")\n");
+    expectCall(b, step, python, composed, "mix(red)", "green\n");
 
     const provided = provider.getEmittedBin();
     expectCall(b, step, python, provided, "double(21)", "42\n");
@@ -349,6 +350,8 @@ fn addTests(b: *std.Build, step: *Step, python: Python) void {
     expectCall(b, step, python, provided, "parse(\"foot\")", "some(foot)\n");
 
     const crash = addWasmtime(b, python, &.{ "--env", "NO_COLOR=1", "--invoke", "crash()" });
+    // The traceback must not wait for the source files.
+    crash.addDirectoryArg2(b.path(tests), .{ .prefix = "--dir=", .suffix = "::/" });
     crash.addFileArg(provided);
     crash.expectStdOutEqual("about to crash\n");
     crash.addCheck(.{ .expect_stderr_match = "RuntimeError: on purpose" });

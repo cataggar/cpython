@@ -6,6 +6,8 @@ interface echo {
   flags access { read, write-all, admin }
   variant shape { circle(f32), square(point), named(string), nothing }
   type names = list<string>;
+  type path = list<point>;
+  type corner = point;
 
   /// Every "number" at its own width.
   numbers: func(a: u8, b: s8, c: u16, d: s16, e: u32, f: s32, g: u64, h: s64) -> tuple<u8, s8, u16, s16, u32, s32, u64, s64>;
@@ -15,7 +17,8 @@ interface echo {
   text: func(s: string) -> string;
   octets: func(data: list<u8>) -> list<u8>;
   move-point: func(p: point, by: tuple<s32, s32>) -> point;
-  points: func(p: list<point>) -> list<point>;
+  points: func(p: path) -> path;
+  first: func(p: path) -> option<corner>;
   other-color: func(c: color) -> color;
   permissions: func(a: access) -> access;
   double-shape: func(s: shape) -> shape;
@@ -56,7 +59,20 @@ interface suite {
   run: async func() -> result<string, string>;
 }
 
+interface palette {
+  enum paint { red, green }
+}
+
+/// Uses types from another interface that is exported too.
+interface painter {
+  use palette.{paint};
+
+  mix: func(a: paint) -> paint;
+}
+
 world caller {
   import echo;
   export suite;
+  export painter;
+  export palette;
 }
