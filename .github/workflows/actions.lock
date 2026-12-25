@@ -77,6 +77,9 @@ workflows:
         - 'actions/setup-python@v7.0.0'
     '.github/workflows/verify-expat.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/wasi-zig.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.1'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'

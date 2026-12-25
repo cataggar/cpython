@@ -1,0 +1,112 @@
+name: WASI 0.3 Zig Build
+
+on:
+  push:
+    branches:
+      - wasi
+  pull_request:
+    branches:
+      - wasi
+      - 'wasi-p3-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasi-zig-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHR_VERSION: "v0.11.1"
+  WAZIG_VERSION: "v1.0.0-beta.2"
+  WASMTIME_VERSION: "v52.0.0"
+
+jobs:
+  build-test-package:
+    name: "Build, test & package (${{ matrix.target }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: wasm32-wasip3
+            package_name: python
+          - target: wasm64-wasip3
+            package_name: python-wasm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install wazig and Wasmtime
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/cataggar/ghr/${{ env.GHR_VERSION }}/install.sh" \
+            | GHR_VERSION="${{ env.GHR_VERSION }}" GHR_NO_PATH_ADD=1 sh
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ghr install "wazig-dev/wazig@${{ env.WAZIG_VERSION }}" "bytecodealliance/wasmtime@${{ env.WASMTIME_VERSION }}"
+          wazig env
+          wasmtime --version
+
+      - name: Build libpython.a and python.wasm (${{ matrix.target }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          wazig build -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
+          ls -lh zig-out/bin/ zig-out/lib/
+
+      - name: Smoke-test standalone Wasmtime execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          wasmtime run --config Platforms/WASI/wasmtime.toml --dir .::/ zig-out/bin/python.wasm \
+            -c "import sys; print(sys.version); print(sys.implementation._multiarch, sys._wasi_info)"
+
+      - name: Run WASI regression tests (${{ matrix.target }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          wazig build test -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
+
+      - name: Package release archive (.tar.zst + .tar.zst.ghr)
+        shell: bash
+        run: |
+          set -euo pipefail
+          wazig build package \
+            -Dtarget=${{ matrix.target }} \
+            -Doptimize=ReleaseFast \
+            -Dpackage-name=${{ matrix.package_name }}
+          ls -lh zig-out/dist/
+
+      - name: Verify standalone extracted package outside repo checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_DIR="$RUNNER_TEMP/standalone-${{ matrix.target }}"
+          SIDECAR="$GITHUB_WORKSPACE/zig-out/dist/${{ matrix.package_name }}.tar.zst.ghr"
+          rm -rf "$PKG_DIR"
+          mkdir -p "$PKG_DIR"
+          zstd -dc "$GITHUB_WORKSPACE/zig-out/dist/${{ matrix.package_name }}.tar.zst" | tar -xf - -C "$PKG_DIR"
+          cat "$SIDECAR"
+          cd "$PKG_DIR"
+          wasmtime run \
+            --config "$PKG_DIR/wasmtime.toml" \
+            --dir "$PKG_DIR/Lib::/lib/python3.16" \
+            "$PKG_DIR/${{ matrix.package_name }}.wasm" \
+            -c "import sys, json, hashlib, hmac, sysconfig, xml.etree.ElementTree as ET, unicodedata, datetime; assert not sysconfig.is_python_build(); print(sys.version); print('standalone-ok', sysconfig.get_platform(), ET.fromstring('<ok/>').tag, hashlib.sha256(b'ok').hexdigest()[:8])"
+
+      - name: Upload packaged release artifacts
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cpython-${{ matrix.target }}
+          path: |
+            zig-out/dist/${{ matrix.package_name }}.tar.zst
+            zig-out/dist/${{ matrix.package_name }}.tar.zst.ghr
