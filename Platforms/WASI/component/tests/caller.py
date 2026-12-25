@@ -4,6 +4,7 @@ import math
 import traceback
 
 from wit_world import exports
+from wit_world.exports.palette import Paint
 from wit_world.imports import echo
 from wit_world.imports.echo import Color, Point
 from wit_world.types import Err, Ok, Some
@@ -51,6 +52,9 @@ def check_values():
         echo.points([Point(i, i / 2, str(i)) for i in range(3)]),
         [Point(i, i / 2, str(i)) for i in (2, 1, 0)],
     )
+    assert echo.Corner is Point
+    equal(echo.first([echo.Corner(1, 2.0, "t")]), Point(1, 2.0, "t"))
+    equal(echo.first([]), None)
     equal(echo.other_color(Color.RED), Color.DARK_GREEN)
     equal(
         echo.permissions(echo.Access.READ | echo.Access.ADMIN),
@@ -105,6 +109,11 @@ def check_async():
     equal(echo.wait(0.02), "True True")
     equal(echo.async_result(False), ["a", "", "c"])
     equal(raises(Err, echo.async_result, True), Err(Point(1, 2.5, "why")))
+
+
+class Painter(exports.Painter):
+    def mix(self, a):
+        return Paint.GREEN if a is Paint.RED else Paint.RED
 
 
 class Suite(exports.Suite):

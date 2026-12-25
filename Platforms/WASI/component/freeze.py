@@ -12,6 +12,7 @@ import marshal
 import os
 import pkgutil
 import sys
+import types
 from modulefinder import ModuleFinder
 
 STDLIB = "/Lib"
@@ -73,6 +74,22 @@ def expand(name, path):
                 yield info.name
 
 
+def rename(code, filename):
+    """Change the file name, which tracebacks and warnings try to read.
+
+    That stops a component in a WIT function that is not async.
+    """
+    return code.replace(
+        co_filename=filename,
+        co_consts=tuple(
+            rename(const, filename)
+            if isinstance(const, types.CodeType)
+            else const
+            for const in code.co_consts
+        ),
+    )
+
+
 def report_missing(finder, built_in):
     """Warn about imports in the app that will fail in the component."""
     # The standard library has names such as os.path that are not files.
@@ -120,7 +137,6 @@ def main():
     finder = ModuleFinder(
         path,
         excludes=["test"],
-        replace_paths=[(entry + "/", "") for entry in path],
     )
     if args.main:
         finder.run_script(args.app)
@@ -140,7 +156,7 @@ def main():
     for name in list(modules):
         while name := name.rpartition(".")[0]:
             if name not in modules:
-                modules[name] = compile("", f"{name}/__init__.py", "exec")
+                modules[name] = compile("", "", "exec")
 
     skip = frozen_in_libpython()
     data = bytearray()
@@ -151,7 +167,7 @@ def main():
         is_package = any(other.startswith(name + ".") for other in modules)
         module = finder.modules.get(name)
         is_package |= module is not None and module.__path__ is not None
-        code = marshal.dumps(code)
+        code = marshal.dumps(rename(code, f"<frozen {name}>"))
         entries.append(
             f'    {{"{name}", data + {len(data)}, {len(code)}, '
             f"{int(is_package)}}},\n"

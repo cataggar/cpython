@@ -393,13 +393,20 @@ const Generator = struct {
                     const from = try g.interfaceScope(scope.direction, g.findInterface(u.from, scope.package));
                     const used = try g.namedType(from, n.name);
                     const module = try g.file(scope.path);
-                    try module.print("import {s}\n{s} = {s}\n\n", .{ from.module, try camel(g.arena, name), used.python });
+                    try module.writeAll(try g.importName(used, try camel(g.arena, name)));
                     return used;
                 },
                 else => {},
             },
         }
         return null;
+    }
+
+    /// Give a named type another name. Unlike an attribute, this works while
+    /// the modules are still being imported.
+    fn importName(g: *Generator, named: Named, name: []const u8) ![]const u8 {
+        const dot = std.mem.findScalarLast(u8, named.python, '.').?;
+        return g.print("from {s} import {s} as {s}\n\n", .{ named.python[0..dot], named.python[dot + 1 ..], name });
     }
 
     fn define(g: *Generator, scope: *Scope, t: ast.TypeDef) Error!Named {
@@ -411,7 +418,14 @@ const Generator = struct {
         switch (t.kind) {
             .alias => |target| {
                 const inner = try g.lower(scope, target);
-                try w.print("{s} = {s}\n\n", .{ name, inner.python });
+                if (target == .name) {
+                    try w.writeAll(try g.importName(inner, name));
+                } else {
+                    // This module is not in its package until it has run, so
+                    // delay names that go through the package.
+                    const lazy = std.mem.find(u8, inner.python, "wit_world.") != null;
+                    try w.print("{s}{s} = {s}\n\n", .{ if (lazy) "type " else "", name, inner.python });
+                }
                 result = .{ .type = inner.type, .zig = inner.zig, .python = python };
             },
             .record => |fields| {
