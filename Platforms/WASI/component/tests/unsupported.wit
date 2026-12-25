@@ -1,0 +1,13 @@
+package test:unsupported@0.1.0;
+
+world text {
+  export shout: func(text: string) -> string;
+}
+
+interface files {
+  resource file { read: func() -> string; }
+}
+
+world handles {
+  export files;
+}

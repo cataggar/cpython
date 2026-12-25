@@ -76,6 +76,13 @@ jobs:
           set -euo pipefail
           wazig build test -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
 
+      - name: Build and run the component tests
+        if: matrix.target == 'wasm32-wasip3'
+        shell: bash
+        run: |
+          set -euo pipefail
+          wazig build component-test -Doptimize=ReleaseFast
+
       - name: Package release archive (.tar.zst + .tar.zst.ghr)
         shell: bash
         run: |
