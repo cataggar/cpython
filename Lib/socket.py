@@ -835,8 +835,13 @@ def getfqdn(name=''):
     hostname from gethostname() is returned.
     """
     name = name.strip()
+    # WASI has neither gethostname() nor gethostbyaddr().
     if not name or name in ('0.0.0.0', '::'):
+        if not hasattr(_socket, 'gethostname'):
+            return 'localhost'
         name = gethostname()
+    if not hasattr(_socket, 'gethostbyaddr'):
+        return name
     try:
         hostname, aliases, ipaddrs = gethostbyaddr(name)
     except error:

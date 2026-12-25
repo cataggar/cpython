@@ -6,7 +6,7 @@ import urllib.response
 import unittest
 from test import support
 
-if support.is_wasi:
+if support.is_wasi and not hasattr(socket.socket, "connect"):
     raise unittest.SkipTest("Cannot create socket on WASI")
 
 

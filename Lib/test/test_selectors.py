@@ -1,6 +1,7 @@
 import errno
 import os
 import random
+import select
 import selectors
 import signal
 import socket
@@ -18,8 +19,8 @@ except ImportError:
     resource = None
 
 
-if support.is_emscripten or support.is_wasi:
-    raise unittest.SkipTest("Cannot create socketpair on Emscripten/WASI.")
+if support.is_emscripten or not hasattr(socket.socket, "connect"):
+    raise unittest.SkipTest("Cannot create socketpair on this platform.")
 
 
 if hasattr(socket, 'socketpair'):
@@ -114,6 +115,7 @@ class BaseSelectorTestCase:
         s.unregister(w)
 
     @unittest.skipUnless(os.name == 'posix', "requires posix")
+    @unittest.skipUnless(hasattr(os, 'dup2'), "requires os.dup2()")
     def test_unregister_after_fd_close_and_reuse(self):
         s = self.SELECTOR()
         self.addCleanup(s.close)
@@ -292,6 +294,8 @@ class BaseSelectorTestCase:
 
         sock1, sock2 = self.make_socketpair()
         sock2.send(b"foo")
+        # Delivery is asynchronous on WASI, so wait for the data to arrive.
+        select.select([sock1], [], [], support.SHORT_TIMEOUT)
         my_key = s.register(sock1, selectors.EVENT_READ | selectors.EVENT_WRITE)
 
         seen_read, seen_write = False, False
