@@ -15,10 +15,10 @@ class WitWorld(wit_world.WitWorld):
 
 
 class Convert(exports.Convert):
-    def to_meters(self, l):
-        if l.unit is Unit.METER:
-            return l
-        return Length(l.value * 0.3048, Unit.METER)
+    def to_meters(self, distance):
+        if distance.unit is Unit.METER:
+            return distance
+        return Length(distance.value * 0.3048, Unit.METER)
 
     def parse(self, name):
         return Unit.__members__.get(name.upper())
@@ -86,8 +86,9 @@ class Echo(exports.Echo):
                 return Some(value + 1) if value < 10 else None
 
     def results(self, v):
-        return [Err(str(r.value)) if type(r) is Ok else Ok(len(r.value))
-                for r in v]
+        return [
+            Err(str(r.value)) if type(r) is Ok else Ok(len(r.value)) for r in v
+        ]
 
     def divide(self, a, b):
         try:

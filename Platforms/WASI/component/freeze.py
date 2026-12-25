@@ -5,6 +5,7 @@ bytecode matches the interpreter in the component. It needs
 -X frozen_modules=off, to read the standard library from its source.
 """
 
+import _imp
 import argparse
 import importlib.util
 import marshal
@@ -13,17 +14,38 @@ import pkgutil
 import sys
 from modulefinder import ModuleFinder
 
-import _imp
-
 STDLIB = "/Lib"
 
 # Modules that C code imports by name, which reading Python code cannot find.
 IMPORTED_BY_C = [
-    "_py_warnings", "_pydecimal", "_pylong", "_strptime", "ast", "asyncio",
-    "codecs", "collections", "copy", "copyreg", "csv", "encodings.*",
-    "functools", "importlib", "io", "json", "numbers", "pickle", "re",
-    "string.templatelib", "struct", "traceback", "types", "typing",
-    "warnings", "weakref", "xml.etree.ElementPath", "zoneinfo._common",
+    "_py_warnings",
+    "_pydecimal",
+    "_pylong",
+    "_strptime",
+    "ast",
+    "asyncio",
+    "codecs",
+    "collections",
+    "copy",
+    "copyreg",
+    "csv",
+    "encodings.*",
+    "functools",
+    "importlib",
+    "io",
+    "json",
+    "numbers",
+    "pickle",
+    "re",
+    "string.templatelib",
+    "struct",
+    "traceback",
+    "types",
+    "typing",
+    "warnings",
+    "weakref",
+    "xml.etree.ElementPath",
+    "zoneinfo._common",
     "zoneinfo._tzpath",
 ]
 
@@ -44,8 +66,9 @@ def expand(name, path):
         spec = importlib.util.find_spec(package)
         if spec is None or spec.submodule_search_locations is None:
             sys.exit(f"cannot include {name}: {package} is not a package")
-        for info in pkgutil.walk_packages(spec.submodule_search_locations,
-                                          package + "."):
+        for info in pkgutil.walk_packages(
+            spec.submodule_search_locations, package + "."
+        ):
             if not info.name.endswith(".__main__"):
                 yield info.name
 
@@ -57,20 +80,28 @@ def report_missing(finder, built_in):
     missing, maybe = finder.any_missing_maybe()
     for name in sorted({*missing, *maybe}):
         importers = [
-            importer for importer in finder.badmodules.get(name, ())
-            if (module := finder.modules.get(importer)) and module.__file__
+            importer
+            for importer in finder.badmodules.get(name, ())
+            if (module := finder.modules.get(importer))
+            and module.__file__
             and not module.__file__.startswith(STDLIB + "/")
         ]
         if importers and name.partition(".")[0] not in known:
-            print(f"warning: {', '.join(sorted(importers))} imports {name}, "
-                  "which was not found", file=sys.stderr)
+            print(
+                f"warning: {', '.join(sorted(importers))} imports {name}, "
+                "which was not found",
+                file=sys.stderr,
+            )
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
-    parser.add_argument("--main", action="store_true",
-                        help="run the app as __main__ instead of importing it")
+    parser.add_argument(
+        "--main",
+        action="store_true",
+        help="run the app as __main__ instead of importing it",
+    )
     parser.add_argument("--path", action="append", default=[])
     parser.add_argument("--include", action="append", default=[])
     parser.add_argument("--extension", action="append", default=[])
@@ -80,13 +111,17 @@ def main():
     app_dir, app_file = os.path.split(args.app)
     app_name = app_file.removesuffix(".py")
     if not args.main and app_name in sys.stdlib_module_names:
-        sys.exit(f"error: rename {app_file}, because Python has a module "
-                 f"named {app_name}")
+        sys.exit(
+            f"error: rename {app_file}, because Python has a module "
+            f"named {app_name}"
+        )
     path = [app_dir, *args.path, STDLIB]
     sys.path[:] = path
     finder = ModuleFinder(
-        path, excludes=["test"],
-        replace_paths=[(entry + "/", "") for entry in path])
+        path,
+        excludes=["test"],
+        replace_paths=[(entry + "/", "") for entry in path],
+    )
     if args.main:
         finder.run_script(args.app)
     else:
@@ -96,8 +131,11 @@ def main():
             finder.import_hook(name)
     report_missing(finder, {"_wit_component", *args.extension})
 
-    modules = {name: module.__code__
-               for name, module in finder.modules.items() if module.__code__}
+    modules = {
+        name: module.__code__
+        for name, module in finder.modules.items()
+        if module.__code__
+    }
     # Packages without an __init__.py have no code.
     for name in list(modules):
         while name := name.rpartition(".")[0]:
@@ -114,18 +152,22 @@ def main():
         module = finder.modules.get(name)
         is_package |= module is not None and module.__path__ is not None
         code = marshal.dumps(code)
-        entries.append(f'    {{"{name}", data + {len(data)}, {len(code)}, '
-                       f'{int(is_package)}}},\n')
+        entries.append(
+            f'    {{"{name}", data + {len(data)}, {len(code)}, '
+            f"{int(is_package)}}},\n"
+        )
         data += code
 
     with open(f"{args.out}/frozen_app.bin", "wb") as file:
         file.write(data)
     with open(f"{args.out}/frozen_app.c", "w", encoding="utf-8") as file:
-        file.write('#include "Python.h"\n\n'
-                   "static const unsigned char data[] = {\n"
-                   '#embed "frozen_app.bin"\n'
-                   "};\n\n"
-                   "const struct _frozen component_frozen_modules[] = {\n")
+        file.write(
+            '#include "Python.h"\n\n'
+            "static const unsigned char data[] = {\n"
+            '#embed "frozen_app.bin"\n'
+            "};\n\n"
+            "const struct _frozen component_frozen_modules[] = {\n"
+        )
         file.writelines(entries)
         file.write("    {0}\n};\n")
 

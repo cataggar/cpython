@@ -23,9 +23,17 @@ def equal(actual, expected):
 
 
 def check_values():
-    low = (0, -2**7, 0, -2**15, 0, -2**31, 0, -2**63)
-    high = (2**8 - 1, 2**7 - 1, 2**16 - 1, 2**15 - 1,
-            2**32 - 1, 2**31 - 1, 2**64 - 1, 2**63 - 1)
+    low = (0, -(2**7), 0, -(2**15), 0, -(2**31), 0, -(2**63))
+    high = (
+        2**8 - 1,
+        2**7 - 1,
+        2**16 - 1,
+        2**15 - 1,
+        2**32 - 1,
+        2**31 - 1,
+        2**64 - 1,
+        2**63 - 1,
+    )
     equal(echo.numbers(*low), low)
     equal(echo.numbers(*high), high)
     equal(echo.floats(1.5, -0.1), (1.5, -0.1))
@@ -39,16 +47,28 @@ def check_values():
     equal(echo.octets(bytearray(range(256))), bytes(reversed(range(256))))
     equal(echo.move_point(Point(1, 2.0, "t"), (3, 4)), Point(4, 6.0, "T"))
     equal(echo.move_point(Point(1, 2.0, None), [3, 4]), Point(4, 6.0, None))
-    equal(echo.points([Point(i, i / 2, str(i)) for i in range(3)]),
-          [Point(i, i / 2, str(i)) for i in (2, 1, 0)])
+    equal(
+        echo.points([Point(i, i / 2, str(i)) for i in range(3)]),
+        [Point(i, i / 2, str(i)) for i in (2, 1, 0)],
+    )
     equal(echo.other_color(Color.RED), Color.DARK_GREEN)
-    equal(echo.permissions(echo.Access.READ | echo.Access.ADMIN),
-          echo.Access.READ | echo.Access.WRITE_ALL | echo.Access.ADMIN)
+    equal(
+        echo.permissions(echo.Access.READ | echo.Access.ADMIN),
+        echo.Access.READ | echo.Access.WRITE_ALL | echo.Access.ADMIN,
+    )
     equal(echo.permissions(echo.Access(0)), echo.Access.WRITE_ALL)
-    shapes = [echo.Shape_Circle(0.5), echo.Shape_Named(""),
-              echo.Shape_Square(Point(1, 2.0, "s")), echo.Shape_Nothing()]
-    doubled = [echo.Shape_Circle(1.0), echo.Shape_Named("!"),
-               echo.Shape_Square(Point(-1, -2.0, None)), echo.Shape_Nothing()]
+    shapes = [
+        echo.Shape_Circle(0.5),
+        echo.Shape_Named(""),
+        echo.Shape_Square(Point(1, 2.0, "s")),
+        echo.Shape_Nothing(),
+    ]
+    doubled = [
+        echo.Shape_Circle(1.0),
+        echo.Shape_Named("!"),
+        echo.Shape_Square(Point(-1, -2.0, None)),
+        echo.Shape_Nothing(),
+    ]
     equal(echo.shape_list(shapes), doubled)
     equal([echo.double_shape(shape) for shape in shapes], doubled)
     equal(echo.sort_names(("b", "a")), ["a", "b"])
