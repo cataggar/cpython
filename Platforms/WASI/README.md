@@ -74,6 +74,13 @@ The first command writes `python.wasm`, `libpython.a`, and the headers to
 `zig-out/`. The target is `wasm32-wasip3` unless you pass
 `-Dtarget=wasm64-wasip3`. `wazig build --help` lists the other options.
 
+Sockets and DNS work, but Wasmtime blocks them unless you allow them:
+
+```shell
+wazig build run -Doptimize=ReleaseFast -Dwasmtime-arg=-Sinherit-network \
+    -Dwasmtime-arg=-Sallow-ip-name-lookup -- script.py
+```
+
 ### Development loop
 
 The common way to get started is to first do a full build:

@@ -493,10 +493,12 @@ const default_wasi_tests = [_][]const u8{
     "test_pickle",
     "test_pyexpat",
     "test_re",
+    "test_selectors",
     "test_struct",
     "test_sysconfig",
     "test_typing",
     "test_unicodedata",
+    "test_urllib_response",
     "test_weakref",
     "test_xml_etree",
     "test_zoneinfo",
@@ -532,6 +534,7 @@ pub fn build(b: *std.Build) void {
     const wasmtime_bin = b.option([]const u8, "wasmtime", "Path to wasmtime binary for run/test steps") orelse "wasmtime";
     const host_python = b.option([]const u8, "host-python", "Path to host python3 binary for packaging step") orelse "python3";
     const package_name = b.option([]const u8, "package-name", "Bundle and root .wasm stem for `wazig build package` (default: python)") orelse "python";
+    const wasmtime_args = b.option([]const []const u8, "wasmtime-arg", "Extra `wasmtime run` arg for the run step, e.g. -Sinherit-network (repeatable)") orelse &.{};
     const test_args = b.option([]const []const u8, "test-arg", "Override default test suite args passed to `python -m test` (repeatable)");
     const zlib_prefix = b.option([]const u8, "zlib-prefix", "Prefix directory containing include/ and lib/ for zlib");
     const mpdecimal_prefix = b.option([]const u8, "mpdecimal-prefix", "Prefix directory containing include/ and lib/ for libmpdec (_decimal)");
@@ -919,12 +922,14 @@ pub fn build(b: *std.Build) void {
     // 6. Run & test steps via Wasmtime (CWD- and --prefix-independent)
     // -------------------------------------------------------------------------
     const run_step = b.step("run", "Run python.wasm under Wasmtime (pass args after --)");
-    const run_cmd = addWasmtimeRun(b, wasmtime_bin, meta_wf, python_exe);
+    const run_cmd = addWasmtimeRun(b, wasmtime_bin, meta_wf, python_exe, wasmtime_args);
     run_cmd.addPassthruArgs();
     run_step.dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run CPython WASI regression tests under Wasmtime");
-    const test_cmd = addWasmtimeRun(b, wasmtime_bin, meta_wf, python_exe);
+    const test_cmd = addWasmtimeRun(b, wasmtime_bin, meta_wf, python_exe, &.{
+        "-S", "inherit-network=y", "-S", "allow-ip-name-lookup=y",
+    });
     test_cmd.addArgs(&.{ "-m", "test" });
     if (test_args) |args| {
         test_cmd.addArgs(args);
@@ -987,6 +992,7 @@ fn addWasmtimeRun(
     wasmtime_bin: []const u8,
     meta_wf: *std.Build.Step.WriteFile,
     python_exe: *std.Build.Step.Compile,
+    wasmtime_args: []const []const u8,
 ) *std.Build.Step.Run {
     const cmd = b.addSystemCommand(&.{
         wasmtime_bin,
@@ -995,6 +1001,7 @@ fn addWasmtimeRun(
     });
     cmd.setCwd(b.path("."));
     cmd.addFileArg(b.path("Platforms/WASI/wasmtime.toml"));
+    cmd.addArgs(wasmtime_args);
     cmd.addArgs(&.{ "--dir", ".::/" });
     cmd.addDirectoryArg2(meta_wf.getDirectory(), .{ .prefix = "--dir=", .suffix = "::/zig-out" });
     cmd.addArgs(&.{ "--argv0", "/zig-out/bin/python.wasm" });
@@ -1193,6 +1200,7 @@ fn addTargetPyconfigHeader(b: *std.Build, opts: TargetPyconfigOptions) *std.Buil
     const ptr_size: i64 = if (is_64) 8 else 4;
     const long_size: i64 = if (is_64) 8 else 4;
     const is_wasi = opts.target.result.os.tag.isWasi();
+    const has_sockets: ?i64 = if (opts.target.result.os.tag == .wasip3) 1 else null;
     const support_tier: i64 = if (is_wasi and !is_64) 2 else 0;
 
     const ch = b.addConfigHeader(.{
@@ -1337,6 +1345,23 @@ fn addTargetPyconfigHeader(b: *std.Build, opts: TargetPyconfigOptions) *std.Buil
         .HAVE_LOG1P = 1,
         .HAVE_LOG2 = 1,
 
+        // Sockets and DNS over wasi:sockets, which WASI 0.3 targets have
+        .ENABLE_IPV6 = has_sockets,
+        .HAVE_ADDRINFO = has_sockets,
+        .HAVE_BIND = has_sockets,
+        .HAVE_CONNECT = has_sockets,
+        .HAVE_GAI_STRERROR = has_sockets,
+        .HAVE_GETADDRINFO = has_sockets,
+        .HAVE_GETNAMEINFO = has_sockets,
+        .HAVE_GETPEERNAME = has_sockets,
+        .HAVE_GETSOCKNAME = has_sockets,
+        .HAVE_LISTEN = has_sockets,
+        .HAVE_NETDB_H = has_sockets,
+        .HAVE_RECVFROM = has_sockets,
+        .HAVE_SENDTO = has_sockets,
+        .HAVE_SETSOCKOPT = has_sockets,
+        .HAVE_SOCKET = has_sockets,
+
         // Supported WASI libc functions (from wazig's libzigc.a)
         .HAVE_ACCEPT = 1,
         .HAVE_ACCEPT4 = 1,
@@ -1417,7 +1442,6 @@ fn addTargetPyconfigHeader(b: *std.Build, opts: TargetPyconfigOptions) *std.Buil
         ._Py_SQLITE_HAVE_CHANGES64 = if (opts.has_sqlite3) @as(?i64, 1) else null,
 
         // Explicit WASI config.site-wasm32-wasi disables (kept null / #undef)
-        .ENABLE_IPV6 = null,
         .HAVE_DYNAMIC_LOADING = null,
         .HAVE_SYS_RESOURCE_H = null,
         .HAVE_SYS_UN_H = null,
@@ -1446,19 +1470,6 @@ fn addTargetPyconfigHeader(b: *std.Build, opts: TargetPyconfigOptions) *std.Buil
         .HAVE_DUP = null,
         .HAVE_DUP2 = null,
         .HAVE_MMAP = null,
-        .HAVE_SOCKET = null,
-        .HAVE_BIND = null,
-        .HAVE_CONNECT = null,
-        .HAVE_LISTEN = null,
-        .HAVE_GETADDRINFO = null,
-        .HAVE_GAI_STRERROR = null,
-        .HAVE_GETNAMEINFO = null,
-        .HAVE_ADDRINFO = null,
-        .HAVE_GETSOCKNAME = null,
-        .HAVE_GETPEERNAME = null,
-        .HAVE_SENDTO = null,
-        .HAVE_RECVFROM = null,
-        .HAVE_SETSOCKOPT = null,
         .HAVE_STRUCT_TM_TM_ZONE = 1,
         .HAVE_TM_ZONE = 1,
         ._Py_HAVE_ICONV = null,

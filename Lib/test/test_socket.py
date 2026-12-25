@@ -1092,10 +1092,11 @@ class GeneralModuleTests(unittest.TestCase):
         socket.IPPROTO_L2TP
         socket.IPPROTO_SCTP
 
-    @unittest.skipIf(support.is_wasi, "WASI is missing these methods")
+    @unittest.skipIf(support.is_wasi and not hasattr(socket.socket, "connect"),
+                     "WASI is missing these methods")
     def test_socket_methods(self):
         # socket methods that depend on a configure HAVE_ check. They should
-        # be present on all platforms except WASI.
+        # be present on all platforms except WASI without wasi:sockets.
         names = [
             "_accept", "bind", "connect", "connect_ex", "getpeername",
             "getsockname", "listen", "recvfrom", "recvfrom_into", "sendto",
