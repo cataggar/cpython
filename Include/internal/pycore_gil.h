@@ -14,6 +14,12 @@ extern "C" {
 #  error You need either a POSIX-compatible or a Windows system!
 #endif
 
+/* WASI's cooperative threads only switch when the running thread waits or
+   yields. */
+#if defined(__wasi_cooperative_threads__) && !defined(HAVE_PTHREAD_STUBS)
+#  define _Py_COOPERATIVE_THREADS
+#endif
+
 /* Enable if you want to force the switching of threads at least
    every `interval`. */
 #undef FORCE_SWITCHING
@@ -47,6 +53,12 @@ struct _gil_runtime_state {
     int locked;
     /* Number of GIL switches since the beginning. */
     unsigned long switch_number;
+#ifdef _Py_COOPERATIVE_THREADS
+    /* When the current thread took the GIL from another one. */
+    PyTime_t turn_started;
+    /* Number of times that the current thread could have yielded. */
+    unsigned int yield_checks;
+#endif
     /* This condition variable allows one or several threads to wait
        until the GIL is released. In addition, the mutex also protects
        the above variables. */

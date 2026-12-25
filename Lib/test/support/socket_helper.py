@@ -94,7 +94,8 @@ def bind_port(sock, host=HOST):
     """
 
     if sock.family == socket.AF_INET and sock.type == socket.SOCK_STREAM:
-        if hasattr(socket, 'SO_REUSEADDR'):
+        # WASI sets SO_REUSEADDR on every socket.
+        if hasattr(socket, 'SO_REUSEADDR') and not support.is_wasi:
             if sock.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR) == 1:
                 raise support.TestFailed("tests should never set the "
                                          "SO_REUSEADDR socket option on "

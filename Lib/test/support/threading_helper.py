@@ -229,14 +229,14 @@ def _can_start_thread() -> bool:
     implementation. Thread support is stubbed and any attempt
     to create a new thread fails.
 
-    - wasm32-wasi does not have threading.
+    - wasm32-wasi can be compiled with cooperative threads or with stubs.
     - wasm32-emscripten can be compiled with or without pthread
       support (-s USE_PTHREADS / __EMSCRIPTEN_PTHREADS__).
     """
     if sys.platform == "emscripten":
         return sys._emscripten_info.pthreads
     elif sys.platform == "wasi":
-        return False
+        return sys.thread_info.name != "pthread-stubs"
     else:
         # assume all other platforms have working thread support.
         return True

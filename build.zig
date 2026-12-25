@@ -465,44 +465,84 @@ const sqlite3_sources = [_][]const u8{
 };
 
 const default_wasi_tests = [_][]const u8{
-    "test_grammar",
-    "test_opcodes",
-    "test_dict",
-    "test_builtin",
-    "test_exceptions",
-    "test_types",
     "test_abc",
     "test_array",
     "test_base64",
     "test_binascii",
     "test_bisect",
     "test_build_details",
+    "test_builtin",
+    "test_cmath",
     "test_codecs",
     "test_collections",
     "test_context",
     "test_csv",
     "test_datetime",
+    "test_dict",
+    "test_exceptions",
     "test_functools",
     "test_getpath",
+    "test_grammar",
     "test_hashlib",
     "test_heapq",
     "test_hmac",
     "test_io",
     "test_itertools",
     "test_json",
+    "test_opcodes",
     "test_operator",
+    "test_pathlib",
     "test_pickle",
     "test_pyexpat",
     "test_re",
     "test_selectors",
+    "test_statistics",
     "test_struct",
     "test_sysconfig",
+    "test_types",
     "test_typing",
     "test_unicodedata",
     "test_urllib_response",
     "test_weakref",
     "test_xml_etree",
     "test_zoneinfo",
+};
+
+/// These need -Dcoop-threads.
+const threaded_wasi_tests = [_][]const u8{
+    "test_concurrent_futures",
+    "test_httplib",
+    "test_imaplib",
+    "test_poplib",
+    "test_queue",
+    "test_socket",
+    "test_socketserver",
+    "test_thread",
+    "test_threading",
+    "test_threading_local",
+};
+
+/// Tests for features that WASI does not have: duplicating sockets, host and
+/// service names, inheritable descriptors, and some socket options.
+const ignored_wasi_tests = [_][]const u8{
+    "test.test_socket.BasicTCPTest*.testDup",
+    "test.test_socket.BasicTCPTest*.testFromFd*",
+    "test.test_socket.CreateServerTest.test_reuse_port",
+    "test.test_socket.GeneralModuleTests.testCrucialConstants",
+    "test.test_socket.GeneralModuleTests.testGetServBy",
+    "test.test_socket.GeneralModuleTests.testGetSockOpt",
+    "test.test_socket.GeneralModuleTests.testHostnameRes",
+    "test.test_socket.GeneralModuleTests.testSockName",
+    "test.test_socket.GeneralModuleTests.testStringToIPv4",
+    "test.test_socket.GeneralModuleTests.test_host_resolution*",
+    "test.test_socket.GeneralModuleTests.test_idna",
+    "test.test_socket.InheritanceTest.test_dup",
+    "test.test_socket.InheritanceTest.test_set_inheritable",
+    "test.test_socket.NetworkConnectionAttributesTest.testFamily",
+    "test.test_socket.NonblockConstantTest.test_SOCK_NONBLOCK",
+    "test.test_socket.PurePythonSocketPairTest.test_injected_authentication_failure",
+    "test.test_socket.SendfileUsingSendTest.test_errors",
+    "test.test_socket.TestQuickackFlag.test_set_quickack",
 };
 
 pub fn build(b: *std.Build) void {
@@ -523,14 +563,28 @@ pub fn build(b: *std.Build) void {
         "Enable PY_CALL_TRAMPOLINE via Wasm GC ref.test (default: true on wasm32, false on wasm64)",
     ) orelse default_call_trampoline;
 
-    const target = if (base_target.result.cpu.arch.isWasm() and call_trampoline) blk: {
+    const app_options: component.AppOptions = .parse(b);
+    const coop_threads = b.option(
+        bool,
+        "coop-threads",
+        "Support threading with WASI 0.3 cooperative threads (default: true on wasip3, or false with -Dapp)",
+    ) orelse (base_target.result.os.tag == .wasip3 and app_options.app == null);
+
+    const target = if (base_target.result.cpu.arch.isWasm()) blk: {
         var query = base_target.query;
-        query.cpu_features_add.addFeature(@backingInt(std.Target.wasm.Feature.gc));
+        if (call_trampoline) {
+            query.cpu_features_add.addFeature(@backingInt(std.Target.wasm.Feature.gc));
+        }
+        if (coop_threads) {
+            // Without both features, LLVM silently turns _Thread_local variables into
+            // ordinary globals, and threads would share the current PyThreadState.
+            query.cpu_features_add.addFeature(@backingInt(std.Target.wasm.Feature.atomics));
+            query.cpu_features_add.addFeature(@backingInt(std.Target.wasm.Feature.bulk_memory));
+        }
         break :blk b.resolveTargetQuery(query);
     } else base_target;
     const optimize = b.standardOptimizeOption(.{});
 
-    const app_options: component.AppOptions = .parse(b);
     const pydebug = b.option(bool, "pydebug", "Enable Py_DEBUG runtime checks (default: false)") orelse false;
     const test_modules = b.option(bool, "test-modules", "Include CPython C test extension modules (default: true, or false with -Dapp)") orelse (app_options.app == null);
     const wasmtime_bin = b.option([]const u8, "wasmtime", "Path to wasmtime binary for run/test steps") orelse "wasmtime";
@@ -548,6 +602,9 @@ pub fn build(b: *std.Build) void {
             "build.zig targets WASI (e.g. -Dtarget=wasm32-wasip3 or -Dtarget=wasm64-wasip3); got '{s}'. Use configure/make for native CPython builds.",
             .{target.result.zigTriple(b.allocator) catch "non-wasi"},
         );
+    }
+    if (coop_threads and target.result.os.tag != .wasip3) {
+        std.process.fatal("-Dcoop-threads needs a wasip3 target", .{});
     }
     const is_wasm = target.result.cpu.arch.isWasm();
     const is_wasm64 = target.result.cpu.arch == .wasm64;
@@ -588,6 +645,7 @@ pub fn build(b: *std.Build) void {
     const target_pyconfig = addTargetPyconfigHeader(b, .{
         .target = target,
         .pydebug = pydebug,
+        .coop_threads = coop_threads,
         .soabi = soabi,
         .alt_soabi = alt_soabi,
         .has_zlib = zlib_prefix != null,
@@ -658,6 +716,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .single_threaded = !coop_threads,
     });
     // Put frozen_wf BEFORE b.path(".") so `#include "Python/frozen_modules/getpath.h"`
     // always resolves to generated headers even if stale in-tree frozen_modules/*.h exist.
@@ -678,7 +737,9 @@ pub fn build(b: *std.Build) void {
     libpython_mod.addIncludePath(b.path("."));
     libpython_mod.addAfterIncludePath(wasi_compat_wf.getDirectory());
 
-    const common_flags = buildCommonCFlags(b.allocator, is_wasi, is_wasm and call_trampoline, pydebug, zlib_prefix != null);
+    const base_flags = buildCommonCFlags(b.allocator, is_wasi, is_wasm and call_trampoline, pydebug, zlib_prefix != null);
+    // wazig always defines the macro for wasip3, and sys._wasi_info reports it.
+    const common_flags = if (coop_threads) base_flags else appendFlags(b.allocator, base_flags, &.{"-U__wasi_cooperative_threads__"});
     const core_flags = appendFlags(b.allocator, common_flags, &.{"-DPy_BUILD_CORE"});
     const builtin_flags = appendFlags(b.allocator, common_flags, &.{"-DPy_BUILD_CORE_BUILTIN"});
     const hacl_flags = appendFlags(b.allocator, builtin_flags, &.{
@@ -804,6 +865,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .single_threaded = !coop_threads,
     });
     python_mod.addConfigHeader(target_pyconfig);
     python_mod.addIncludePath(b.path("Include"));
@@ -856,6 +918,9 @@ pub fn build(b: *std.Build) void {
     const python_exe = b.addExecutable(.{
         .name = "python",
         .root_module = python_mod,
+        // LLD cannot link wazig's cooperative threads.
+        .use_llvm = if (coop_threads) false else null,
+        .use_lld = if (coop_threads) false else null,
     });
     if (is_wasm) {
         python_exe.stack_size = 16 * 1024 * 1024;
@@ -880,6 +945,7 @@ pub fn build(b: *std.Build) void {
         .soabi = soabi,
         .alt_soabi = alt_soabi,
         .pydebug = pydebug,
+        .coop_threads = coop_threads,
         .is_wasm64 = is_wasm64,
         .host_triple = host_triple,
     };
@@ -937,6 +1003,11 @@ pub fn build(b: *std.Build) void {
         test_cmd.addArgs(args);
     } else {
         test_cmd.addArgs(&default_wasi_tests);
+        if (coop_threads) {
+            test_cmd.addArgs(&threaded_wasi_tests);
+            test_cmd.addArgs(&.{ "-u", "network" });
+            for (ignored_wasi_tests) |name| test_cmd.addArgs(&.{ "--ignore", name });
+        }
     }
     test_cmd.addPassthruArgs();
     test_step.dependOn(&test_cmd.step);
@@ -997,7 +1068,7 @@ pub fn build(b: *std.Build) void {
         .libpython = libpython,
         .pyconfig = target_pyconfig,
         .c_flags = common_flags,
-        .coop_threads = false,
+        .coop_threads = coop_threads,
         .wasmtime = wasmtime_bin,
         .python_exe = python_exe,
         .build_dir = meta_wf.getDirectory(),
@@ -1205,6 +1276,7 @@ fn generateConfigC(allocator: std.mem.Allocator, modules: []const StaticModuleSp
 const TargetPyconfigOptions = struct {
     target: std.Build.ResolvedTarget,
     pydebug: bool,
+    coop_threads: bool,
     soabi: []const u8,
     alt_soabi: ?[]const u8,
     has_zlib: bool,
@@ -1264,8 +1336,10 @@ fn addTargetPyconfigHeader(b: *std.Build, opts: TargetPyconfigOptions) *std.Buil
         ._WASI_EMULATED_GETPID = if (is_wasi) @as(?i64, 1) else null,
         ._WASI_EMULATED_PROCESS_CLOCKS = if (is_wasi) @as(?i64, 1) else null,
 
-        // Single-threaded: CPython's own pthread stubs
-        .HAVE_PTHREAD_STUBS = 1,
+        // Without cooperative threads, use CPython's own pthread stubs
+        .HAVE_PTHREAD_STUBS = if (opts.coop_threads) null else @as(?i64, 1),
+        .HAVE_PTHREAD_H = if (opts.coop_threads) @as(?i64, 1) else null,
+        .HAVE_PTHREAD_CONDATTR_SETCLOCK = if (opts.coop_threads) @as(?i64, 1) else null,
         .POSIX_SEMAPHORES_NOT_ENABLED = 1,
         .PTHREAD_KEY_T_IS_COMPATIBLE_WITH_INT = 1,
 
@@ -1312,7 +1386,6 @@ fn addTargetPyconfigHeader(b: *std.Build, opts: TargetPyconfigOptions) *std.Buil
         .HAVE_INTTYPES_H = 1,
         .HAVE_LANGINFO_H = 1,
         .HAVE_POLL_H = 1,
-        .HAVE_PTHREAD_H = null,
         .HAVE_SCHED_H = 1,
         .HAVE_SETJMP_H = 1,
         .HAVE_SIGNAL_H = 1,
@@ -1721,6 +1794,7 @@ const SysconfigOpts = struct {
     soabi: []const u8,
     alt_soabi: ?[]const u8,
     pydebug: bool,
+    coop_threads: bool,
     is_wasm64: bool,
     host_triple: []const u8,
 };
@@ -1751,7 +1825,7 @@ fn generateSysconfigDataPy(allocator: std.mem.Allocator, opts: SysconfigOpts) []
         \\ 'EXE': '.wasm',
         \\ 'EXT_SUFFIX': '{s}',
         \\ 'HAVE_DYNAMIC_LOADING': 0,
-        \\ 'HAVE_PTHREAD_STUBS': 1,
+        \\ 'HAVE_PTHREAD_STUBS': {d},
         \\ 'HOST_GNU_TYPE': '{s}',
         \\ 'INCLUDEDIR': '/include',
         \\ 'INCLUDEPY': '/include/python{s}',
@@ -1799,6 +1873,7 @@ fn generateSysconfigDataPy(allocator: std.mem.Allocator, opts: SysconfigOpts) []
         py_version,
         py_version,
         ext_suffix,
+        @intFromBool(!opts.coop_threads),
         opts.host_triple,
         opts.ldversion,
         lib_name,
@@ -1847,7 +1922,7 @@ fn generateSysconfigVarsJson(allocator: std.mem.Allocator, opts: SysconfigOpts) 
         \\  "EXE": ".wasm",
         \\  "EXT_SUFFIX": "{s}",
         \\  "HAVE_DYNAMIC_LOADING": 0,
-        \\  "HAVE_PTHREAD_STUBS": 1,
+        \\  "HAVE_PTHREAD_STUBS": {d},
         \\  "HOST_GNU_TYPE": "{s}",
         \\  "INCLUDEDIR": "/include",
         \\  "INCLUDEPY": "/include/python{s}",
@@ -1895,6 +1970,7 @@ fn generateSysconfigVarsJson(allocator: std.mem.Allocator, opts: SysconfigOpts) 
         py_version,
         py_version,
         ext_suffix,
+        @intFromBool(!opts.coop_threads),
         opts.host_triple,
         opts.ldversion,
         lib_name,

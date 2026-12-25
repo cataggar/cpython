@@ -1726,6 +1726,7 @@ class ThreadJoinOnShutdown(BaseTestCase):
 
 
 class SubinterpThreadingTests(BaseTestCase):
+    @unittest.skipUnless(hasattr(os, 'pipe'), 'requires os.pipe()')
     def pipe(self):
         r, w = os.pipe()
         self.addCleanup(os.close, r)

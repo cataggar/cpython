@@ -49,6 +49,8 @@ def render_ghr_manifest(*, py_version: str, target_arch: str) -> str:
         "-W",
         "component-model-error-context=y",
         "-W",
+        "component-model-threading=y",
+        "-W",
         "max-wasm-stack=33554432",
         "-W",
         "async-stack-size=67108864",

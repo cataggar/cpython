@@ -82,6 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           wazig build component-test -Doptimize=ReleaseFast
+          wazig build component-test -Dcoop-threads=false -Doptimize=ReleaseFast
 
       - name: Package release archive (.tar.zst + .tar.zst.ghr)
         shell: bash
