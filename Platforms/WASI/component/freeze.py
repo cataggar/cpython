@@ -78,6 +78,10 @@ def main():
     args = parser.parse_args()
 
     app_dir, app_file = os.path.split(args.app)
+    app_name = app_file.removesuffix(".py")
+    if not args.main and app_name in sys.stdlib_module_names:
+        sys.exit(f"error: rename {app_file}, because Python has a module "
+                 f"named {app_name}")
     path = [app_dir, *args.path, STDLIB]
     sys.path[:] = path
     finder = ModuleFinder(
@@ -86,22 +90,32 @@ def main():
     if args.main:
         finder.run_script(args.app)
     else:
-        finder.import_hook(app_file.removesuffix(".py"))
+        finder.import_hook(app_name)
     for include in IMPORTED_BY_C + args.include:
         for name in expand(include, path):
             finder.import_hook(name)
     report_missing(finder, {"_wit_component", *args.extension})
 
+    modules = {name: module.__code__
+               for name, module in finder.modules.items() if module.__code__}
+    # Packages without an __init__.py have no code.
+    for name in list(modules):
+        while name := name.rpartition(".")[0]:
+            if name not in modules:
+                modules[name] = compile("", f"{name}/__init__.py", "exec")
+
     skip = frozen_in_libpython()
     data = bytearray()
     entries = []
-    for name, module in sorted(finder.modules.items()):
-        if module.__code__ is None or name in skip:
+    for name, code in sorted(modules.items()):
+        if name in skip:
             continue
-        code = marshal.dumps(module.__code__)
-        is_package = int(module.__path__ is not None)
+        is_package = any(other.startswith(name + ".") for other in modules)
+        module = finder.modules.get(name)
+        is_package |= module is not None and module.__path__ is not None
+        code = marshal.dumps(code)
         entries.append(f'    {{"{name}", data + {len(data)}, {len(code)}, '
-                       f'{is_package}}},\n')
+                       f'{int(is_package)}}},\n')
         data += code
 
     with open(f"{args.out}/frozen_app.bin", "wb") as file:

@@ -63,6 +63,7 @@ extern var _Py_NoneStruct: PyObject;
 extern var PyExc_TypeError: *PyObject;
 extern var PyExc_ValueError: *PyObject;
 extern var PyExc_OverflowError: *PyObject;
+extern var PyExc_IndexError: *PyObject;
 
 /// In init.c. Starts Python on the first call and returns the app module.
 extern fn component_app() ?*PyObject;
@@ -721,6 +722,10 @@ pub const wait = std.os.wasi.p3.awaitAsyncCall;
 /// Implements `_wit_component.call(index, args)`, which the generated Python
 /// functions for imports use.
 pub fn callImport(imports: []const Import, index: usize, args: *PyObject) ?*PyObject {
+    if (index >= imports.len) {
+        PyErr_SetString(PyExc_IndexError, "no such import");
+        return null;
+    }
     return tryImport(&imports[index], args) catch |err| {
         if (err == error.OutOfMemory) _ = PyErr_NoMemory();
         return null;

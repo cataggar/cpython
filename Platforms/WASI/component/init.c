@@ -81,6 +81,7 @@ call(PyObject *Py_UNUSED(module), PyObject *args)
     if (!PyArg_ParseTuple(args, "nO!:call", &index, &PyTuple_Type, &params)) {
         return NULL;
     }
+    /* A negative index becomes one that is too large. */
     return component_call_import((size_t)index, params);
 }
 

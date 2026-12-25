@@ -29,6 +29,8 @@ pub fn main(init: std.process.Init) !void {
     const cwd = Io.Dir.cwd();
     var out = try cwd.createDirPathOpen(init.io, args[3], .{});
     defer out.close(init.io);
+    // The build system can reuse the directory after the WIT changes.
+    try out.deleteTree(init.io, "python");
     try out.createDirPath(init.io, "python/wit_world/imports");
     try out.createDirPath(init.io, "python/wit_world/exports");
     for (generator.files.keys(), generator.files.values()) |path, text| {
@@ -74,6 +76,8 @@ const Scope = struct {
     module: []const u8,
     /// The path of that module's source.
     path: []const u8,
+    /// The class that an app has to implement for an exported interface.
+    class_name: []const u8 = "",
     /// Core module name: `ns:pkg/name@version`, or empty for the world.
     id: []const u8,
     package: ast.PackageId,
@@ -229,15 +233,13 @@ const Generator = struct {
         const entry = try g.scopes.getOrPut(g.arena, try g.print("{t} {s}", .{ direction, id }));
         if (entry.found_existing) return entry.value_ptr.*;
 
-        var name = try snake(g.arena, lookup.iface.name);
-        for (g.scopes.values()[0..entry.index]) |other| {
-            if (other.direction != direction or !std.mem.eql(u8, std.fs.path.stem(other.path), name)) continue;
-            name = try snake(g.arena, try g.print("{s}-{s}-{s}", .{ lookup.pkg.namespace, lookup.pkg.name, lookup.iface.name }));
-        }
+        const kebab = try g.uniqueName(g.scopes.values()[0..entry.index], direction, lookup);
+        const name = try snake(g.arena, kebab);
         const scope = try g.arena.create(Scope);
         scope.* = .{
             .module = try g.print("wit_world.{s}.{s}", .{ direction.package(), name }),
             .path = try g.print("python/wit_world/{s}/{s}.py", .{ direction.package(), name }),
+            .class_name = try camel(g.arena, kebab),
             .id = id,
             .package = lookup.pkg,
             .direction = direction,
@@ -247,6 +249,26 @@ const Generator = struct {
         const module = try g.file(scope.path);
         try module.writeAll(header_py);
         return scope;
+    }
+
+    /// Interfaces in different packages, or in different versions of one, can
+    /// have the same name.
+    fn uniqueName(g: *Generator, scopes: []const *Scope, direction: Direction, lookup: wit.resolver.Resolver.Lookup) Allocator.Error![]const u8 {
+        const short = lookup.iface.name;
+        if (!try g.isTaken(scopes, direction, short)) return short;
+        const long = try g.print("{s}-{s}-{s}", .{ lookup.pkg.namespace, lookup.pkg.name, short });
+        var name = long;
+        var suffix: usize = 2;
+        while (try g.isTaken(scopes, direction, name)) : (suffix += 1) name = try g.print("{s}-{d}", .{ long, suffix });
+        return name;
+    }
+
+    fn isTaken(g: *Generator, scopes: []const *Scope, direction: Direction, name: []const u8) Allocator.Error!bool {
+        const python = try snake(g.arena, name);
+        for (scopes) |scope| {
+            if (scope.direction == direction and std.mem.eql(u8, std.fs.path.stem(scope.path), python)) return true;
+        }
+        return false;
     }
 
     fn externalItem(g: *Generator, world_scope: *Scope, direction: Direction, item: ast.WorldExtern) Error!void {
@@ -277,7 +299,7 @@ const Generator = struct {
                 };
                 if (direction == .@"export") {
                     const exports = try g.file("python/wit_world/exports/__init__.py");
-                    try g.exportedClass(scope, try camel(g.arena, lookup.iface.name), exports);
+                    try g.exportedClass(scope, scope.class_name, exports);
                 }
             },
             .named_interface => |i| fatal("the inline interface '{s}' is not supported yet. Declare it outside the world", .{i.name}),
@@ -396,7 +418,7 @@ const Generator = struct {
                 const class = try g.classRef(scope, name);
                 const lowered = try g.arena.alloc(abi.Field, fields.len);
                 var zig: Io.Writer.Allocating = .init(g.arena);
-                try w.print("@dataclass\nclass {s}:\n", .{name});
+                try w.print("@_dataclasses.dataclass\nclass {s}:\n", .{name});
                 try docstring(w, t.docs);
                 for (fields, lowered) |field, *out| {
                     const inner = try g.lower(scope, field.type);
@@ -420,7 +442,7 @@ const Generator = struct {
                     const case_name = try g.print("{s}_{s}", .{ name, try camel(g.arena, case.name) });
                     try names.append(g.arena, case_name);
                     const class = try g.classRef(scope, case_name);
-                    try w.print("@dataclass\nclass {s}:\n", .{case_name});
+                    try w.print("@_dataclasses.dataclass\nclass {s}:\n", .{case_name});
                     if (case.type) |payload| {
                         const inner = try g.lower(scope, payload);
                         out.* = .{ .class = class.pointer, .type = inner.type };
@@ -443,7 +465,7 @@ const Generator = struct {
                 const class = try g.classRef(scope, name);
                 const count: u32 = @intCast(names.len);
                 if (tag == .flags and count > 32) fatal("'{s}' has more than 32 flags", .{t.name});
-                try w.print("class {s}({s}):\n", .{ name, if (tag == .flags) "Flag" else "Enum" });
+                try w.print("class {s}({s}):\n", .{ name, if (tag == .flags) "_enum.Flag" else "_enum.Enum" });
                 try docstring(w, t.docs);
                 for (names, 0..) |member, i| {
                     const value: u64 = if (tag == .flags) @as(u64, 1) << @intCast(i) else i;
@@ -687,7 +709,7 @@ const Generator = struct {
         }
         if (!any) return;
         if (scope.items == .interface) try module.print("import {s}\n", .{scope.module});
-        try module.print("class {s}(Protocol):\n{s}\n", .{ class_name, body.written() });
+        try module.print("class {s}(_typing.Protocol):\n{s}\n", .{ class_name, body.written() });
     }
 
     fn declareImplementation(g: *Generator, name: []const u8, class_name: []const u8) Error!void {
@@ -711,7 +733,7 @@ const Generator = struct {
             , .{name});
         }
 
-        try python.print("    @abstractmethod\n    def {s}(self{s}{s}) -> {s}:\n", .{
+        try python.print("    @_abc.abstractmethod\n    def {s}(self{s}{s}) -> {s}:\n", .{
             s.python_name, if (func.params.len == 0) "" else ", ", s.python_params, s.python_result,
         });
         try g.functionDocs(python, "        ", docs, s.raises);
@@ -877,11 +899,12 @@ fn camel(arena: Allocator, name: []const u8) Allocator.Error![]const u8 {
     return result.items;
 }
 
+// The names start with _ because a WIT type can be called enum or protocol.
 const header_py =
-    \\from abc import abstractmethod
-    \\from dataclasses import dataclass
-    \\from enum import Enum, Flag
-    \\from typing import Protocol
+    \\import abc as _abc
+    \\import dataclasses as _dataclasses
+    \\import enum as _enum
+    \\import typing as _typing
     \\
     \\import _wit_component
     \\import wit_world.types
