@@ -2,6 +2,7 @@
 /* Interface to Sjoerd's portable C thread library */
 
 #include "Python.h"
+#include "pycore_ceval.h"         // _Py_set_eval_breaker_bit()
 #include "pycore_fileutils.h"     // _PyFile_Flush
 #include "pycore_interp.h"        // _PyInterpreterState.threads.count
 #include "pycore_lock.h"
@@ -492,6 +493,11 @@ ThreadHandle_start(ThreadHandle *self, PyObject *func, PyObject *args,
 
     // Unblock the thread
     _PyEvent_Notify(&boot->handle_ready);
+
+#ifdef _Py_COOPERATIVE_THREADS
+    // Let the new thread run even if this one never waits.
+    _Py_set_eval_breaker_bit(_PyThreadState_GET(), _PY_EVAL_COOPERATIVE_YIELD_BIT);
+#endif
 
     return 0;
 

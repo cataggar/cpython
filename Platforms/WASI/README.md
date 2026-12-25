@@ -74,6 +74,12 @@ The first command writes `python.wasm`, `libpython.a`, and the headers to
 `zig-out/`. The target is `wasm32-wasip3` unless you pass
 `-Dtarget=wasm64-wasip3`. `wazig build --help` lists the other options.
 
+Threads work too. They are
+[cooperative](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md):
+they share one processor, and Python switches between them as often as
+`sys.setswitchinterval()` says. They need a wazig release after v1.0.0-beta.2.
+With that one, pass `-Dcoop-threads=false`.
+
 Sockets and DNS work, but Wasmtime blocks them unless you allow them:
 
 ```shell
@@ -130,6 +136,8 @@ More options:
 - `-Dpython-path=DIR` finds modules in another directory.
 - `-Dinclude=NAME` adds a module that is only imported by name at run time, such
   as with `importlib`. `NAME.*` adds a whole package.
+- `-Dcoop-threads=true` lets the app start threads. The component then needs
+  `-Wcomponent-model-threading` when it runs, which `wasmtime.toml` has.
 - `-Dext=fast.c` or `-Dext=fast.zig` compiles an extension module that defines
   `PyInit_fast`. `component/examples/native` has one of each.
 

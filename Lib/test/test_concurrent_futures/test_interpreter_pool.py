@@ -8,10 +8,12 @@ import sys
 import textwrap
 import time
 import unittest
+from test.support import import_helper
+# Raise SkipTest if subinterpreters are not supported.
+_interpreters = import_helper.import_module('_interpreters')
 from concurrent.futures.interpreter import BrokenInterpreterPool
 from concurrent import interpreters
 from concurrent.interpreters import _queues as queues
-import _interpreters
 from test import support
 from test.support import os_helper
 from test.support import script_helper

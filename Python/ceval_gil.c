@@ -8,6 +8,10 @@
 #include "pycore_pystats.h"       // _Py_PrintSpecializationStats()
 #include "pycore_runtime.h"       // _PyRuntime
 
+#ifdef _Py_COOPERATIVE_THREADS
+#  include <sched.h>              // sched_yield()
+#endif
+
 
 /*
    Notes about the implementation:
@@ -276,6 +280,46 @@ drop_gil(PyInterpreterState *interp, PyThreadState *tstate, int final_release)
 }
 
 
+#ifdef _Py_COOPERATIVE_THREADS
+static int
+has_other_threads(PyThreadState *tstate)
+{
+    PyInterpreterState *interp = tstate->interp;
+    return (interp->threads.head != tstate || tstate->next != NULL
+            || interp->threads.pending != NULL
+            || _PyRuntime.interpreters.head != interp || interp->next != NULL);
+}
+
+/* A thread that waits for the GIL sets _PY_GIL_DROP_REQUEST_BIT after a
+   timeout. Cooperative threads cannot do that, because the timeout is not
+   noticed while another thread runs. So a thread gives up its turn by itself
+   after the switch interval, as long as there are other threads. */
+static void
+yield_to_other_threads(PyThreadState *tstate)
+{
+    if (!has_other_threads(tstate)) {
+        _Py_unset_eval_breaker_bit(tstate, _PY_EVAL_COOPERATIVE_YIELD_BIT);
+        return;
+    }
+
+    /* Do not read the clock every time, because the host has to do that. */
+    struct _gil_runtime_state *gil = tstate->interp->ceval.gil;
+    if (++gil->yield_checks % 64 != 0) {
+        return;
+    }
+    PyTime_t now;
+    (void)PyTime_MonotonicRaw(&now);
+    if (now - gil->turn_started < (PyTime_t)gil->interval * 1000) {
+        return;
+    }
+    gil->turn_started = now;
+    _PyThreadState_Detach(tstate);
+    sched_yield();
+    _PyThreadState_Attach(tstate);
+}
+#endif
+
+
 /* Take the GIL.
 
    The function saves errno at entry and restores its value at exit.
@@ -387,6 +431,10 @@ take_gil(PyThreadState *tstate)
     if (tstate != (PyThreadState*)_Py_atomic_load_ptr_relaxed(&gil->last_holder)) {
         _Py_atomic_store_ptr_relaxed(&gil->last_holder, tstate);
         ++gil->switch_number;
+#ifdef _Py_COOPERATIVE_THREADS
+        /* Dropping the GIL and taking it back does not start a new turn. */
+        (void)PyTime_MonotonicRaw(&gil->turn_started);
+#endif
     }
 
 #ifdef FORCE_SWITCHING
@@ -409,6 +457,12 @@ take_gil(PyThreadState *tstate)
         _PyThreadState_HangThread(tstate);
     }
     assert(_PyThreadState_CheckConsistency(tstate));
+
+#ifdef _Py_COOPERATIVE_THREADS
+    if (has_other_threads(tstate)) {
+        _Py_set_eval_breaker_bit(tstate, _PY_EVAL_COOPERATIVE_YIELD_BIT);
+    }
+#endif
 
     tstate->gil_requested = 0;
     tstate->holds_gil = 1;
@@ -1419,6 +1473,12 @@ _Py_HandlePending(PyThreadState *tstate)
 
         _PyThreadState_Attach(tstate);
     }
+
+#ifdef _Py_COOPERATIVE_THREADS
+    if ((breaker & _PY_EVAL_COOPERATIVE_YIELD_BIT) != 0) {
+        yield_to_other_threads(tstate);
+    }
+#endif
 
     /* Check for asynchronous exception. */
     if ((breaker & _PY_ASYNC_EXCEPTION_BIT) != 0) {
