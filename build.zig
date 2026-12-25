@@ -531,7 +531,7 @@ pub fn build(b: *std.Build) void {
     const test_modules = b.option(bool, "test-modules", "Include CPython C test extension modules (default: true)") orelse true;
     const wasmtime_bin = b.option([]const u8, "wasmtime", "Path to wasmtime binary for run/test steps") orelse "wasmtime";
     const host_python = b.option([]const u8, "host-python", "Path to host python3 binary for packaging step") orelse "python3";
-    const package_name = b.option([]const u8, "package-name", "Bundle and root .wasm stem for `zig build package` (default: python)") orelse "python";
+    const package_name = b.option([]const u8, "package-name", "Bundle and root .wasm stem for `wazig build package` (default: python)") orelse "python";
     const test_args = b.option([]const []const u8, "test-arg", "Override default test suite args passed to `python -m test` (repeatable)");
     const zlib_prefix = b.option([]const u8, "zlib-prefix", "Prefix directory containing include/ and lib/ for zlib");
     const mpdecimal_prefix = b.option([]const u8, "mpdecimal-prefix", "Prefix directory containing include/ and lib/ for libmpdec (_decimal)");
@@ -935,7 +935,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&test_cmd.step);
 
     // -------------------------------------------------------------------------
-    // 7. Self-contained release packaging (`zig build package`)
+    // 7. Self-contained release packaging (`wazig build package`)
     // -------------------------------------------------------------------------
     const package_step = b.step("package", "Package self-contained .tar.zst and .tar.zst.ghr release artifacts");
     const pkg_cmd = b.addSystemCommand(&.{host_python});

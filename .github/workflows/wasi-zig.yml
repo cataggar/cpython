@@ -3,11 +3,11 @@ name: WASI 0.3 Zig Build
 on:
   push:
     branches:
-      - main
-      - 'wasi-p3-*'
+      - wasi
   pull_request:
     branches:
-      - main
+      - wasi
+      - 'wasi-p3-*'
   workflow_dispatch:
 
 permissions:
@@ -18,17 +18,15 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ZIG_HOST_VERSION: "0.17.1"
-  LLVM_VERSION: "22.1.8-p1"
-  WAZIG_COMMIT: "3bd797530582f6b71de787d69ebedfd5700596d3"
-  GHR_VERSION: "v0.10.5"
-  WASMTIME_VERSION: "v51.0.2"
+  GHR_VERSION: "v0.11.1"
+  WAZIG_VERSION: "v1.0.0-beta.2"
+  WASMTIME_VERSION: "v52.0.0"
 
 jobs:
   build-test-package:
     name: "Build, test & package (${{ matrix.target }})"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -44,63 +42,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install ghr and Wasmtime
+      - name: Install wazig and Wasmtime
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/cataggar/ghr/main/install.sh \
+          curl -fsSL "https://raw.githubusercontent.com/cataggar/ghr/${{ env.GHR_VERSION }}/install.sh" \
             | GHR_VERSION="${{ env.GHR_VERSION }}" GHR_NO_PATH_ADD=1 sh
           export PATH="$HOME/.local/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          ghr install "bytecodealliance/wasmtime@${{ env.WASMTIME_VERSION }}"
+          ghr install "wazig-dev/wazig@${{ env.WAZIG_VERSION }}" "bytecodealliance/wasmtime@${{ env.WASMTIME_VERSION }}"
+          wazig env
           wasmtime --version
-
-      - name: Restore cached cataggar/zig stage3-host compiler
-        id: cache-zig
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/stage3-host
-          key: wazig-stage3-host-v1-${{ runner.os }}-${{ env.WAZIG_COMMIT }}-${{ env.LLVM_VERSION }}
-
-      - name: Build native LLVM-enabled cataggar/zig (wazig) if not cached
-        if: steps.cache-zig.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          WORK="$RUNNER_TEMP/zig-bootstrap"
-          mkdir -p "$WORK"
-          curl -sSfL "https://github.com/cataggar/zig/releases/download/v${ZIG_HOST_VERSION}/zig-x86_64-linux-${ZIG_HOST_VERSION}.tar.xz" \
-            | tar -xJ -C "$WORK"
-          curl -sSfL "https://github.com/cataggar/llvm/releases/download/llvm-zig-${LLVM_VERSION}/llvm-zig-${LLVM_VERSION}-x86_64-linux.tar.xz" \
-            | tar -xJ -C "$WORK"
-          git init "$WORK/zig"
-          git -C "$WORK/zig" remote add origin https://github.com/cataggar/zig.git
-          git -C "$WORK/zig" fetch --depth 1 origin "$WAZIG_COMMIT"
-          git -C "$WORK/zig" checkout FETCH_HEAD
-          cd "$WORK/zig"
-          ZIG_LIB_DIR="$PWD/lib" "$WORK/zig-x86_64-linux-${ZIG_HOST_VERSION}/zig" build \
-            --prefix "$RUNNER_TEMP/stage3-host" \
-            --search-prefix "$WORK/llvm-zig-${LLVM_VERSION}-x86_64-linux" \
-            -Denable-llvm=true \
-            -Dstatic-llvm \
-            -Duse-zig-libcxx \
-            -Doptimize=ReleaseFast \
-            -Dstrip \
-            -Dno-langref
-
-      - name: Add stage3-host zig to PATH
-        shell: bash
-        run: |
-          echo "$RUNNER_TEMP/stage3-host/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/stage3-host/bin/zig" version
 
       - name: Build libpython.a and python.wasm (${{ matrix.target }})
         shell: bash
         run: |
           set -euo pipefail
-          zig build -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
+          wazig build -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
           ls -lh zig-out/bin/ zig-out/lib/
 
       - name: Smoke-test standalone Wasmtime execution
@@ -114,13 +74,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          zig build test -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
+          wazig build test -Dtarget=${{ matrix.target }} -Doptimize=ReleaseFast
 
       - name: Package release archive (.tar.zst + .tar.zst.ghr)
         shell: bash
         run: |
           set -euo pipefail
-          zig build package \
+          wazig build package \
             -Dtarget=${{ matrix.target }} \
             -Doptimize=ReleaseFast \
             -Dpackage-name=${{ matrix.package_name }}
