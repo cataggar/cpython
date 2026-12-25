@@ -1,4 +1,5 @@
 const std = @import("std");
+const component = @import("Platforms/WASI/component/build_component.zig");
 
 comptime {
     if (!@hasField(std.Target.Os.Tag, "wasip3")) {
@@ -529,8 +530,9 @@ pub fn build(b: *std.Build) void {
     } else base_target;
     const optimize = b.standardOptimizeOption(.{});
 
+    const app_options: component.AppOptions = .parse(b);
     const pydebug = b.option(bool, "pydebug", "Enable Py_DEBUG runtime checks (default: false)") orelse false;
-    const test_modules = b.option(bool, "test-modules", "Include CPython C test extension modules (default: true)") orelse true;
+    const test_modules = b.option(bool, "test-modules", "Include CPython C test extension modules (default: true, or false with -Dapp)") orelse (app_options.app == null);
     const wasmtime_bin = b.option([]const u8, "wasmtime", "Path to wasmtime binary for run/test steps") orelse "wasmtime";
     const host_python = b.option([]const u8, "host-python", "Path to host python3 binary for packaging step") orelse "python3";
     const package_name = b.option([]const u8, "package-name", "Bundle and root .wasm stem for `wazig build package` (default: python)") orelse "python";
@@ -985,6 +987,21 @@ pub fn build(b: *std.Build) void {
     const install_sidecar = b.addInstallFile(out_sidecar, b.fmt("dist/{s}.tar.zst.ghr", .{package_name}));
     package_step.dependOn(&install_archive.step);
     package_step.dependOn(&install_sidecar.step);
+
+    // -------------------------------------------------------------------------
+    // 8. Python apps as WASI components (`wazig build component`)
+    // -------------------------------------------------------------------------
+    component.addSteps(b, app_options, .{
+        .target = target,
+        .optimize = optimize,
+        .libpython = libpython,
+        .pyconfig = target_pyconfig,
+        .c_flags = common_flags,
+        .coop_threads = false,
+        .wasmtime = wasmtime_bin,
+        .python_exe = python_exe,
+        .build_dir = meta_wf.getDirectory(),
+    });
 }
 
 fn addWasmtimeRun(

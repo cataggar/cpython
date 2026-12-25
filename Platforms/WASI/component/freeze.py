@@ -1,0 +1,120 @@
+"""Freeze an app and every module that it can import.
+
+The build runs this with the WASI Python from the same checkout, so that the
+bytecode matches the interpreter in the component. It needs
+-X frozen_modules=off, to read the standard library from its source.
+"""
+
+import argparse
+import importlib.util
+import marshal
+import os
+import pkgutil
+import sys
+from modulefinder import ModuleFinder
+
+import _imp
+
+STDLIB = "/Lib"
+
+# Modules that C code imports by name, which reading Python code cannot find.
+IMPORTED_BY_C = [
+    "_py_warnings", "_pydecimal", "_pylong", "_strptime", "ast", "asyncio",
+    "codecs", "collections", "copy", "copyreg", "csv", "encodings.*",
+    "functools", "importlib", "io", "json", "numbers", "pickle", "re",
+    "string.templatelib", "struct", "traceback", "types", "typing",
+    "warnings", "weakref", "xml.etree.ElementPath", "zoneinfo._common",
+    "zoneinfo._tzpath",
+]
+
+
+def frozen_in_libpython():
+    _imp._override_frozen_modules_for_tests(1)
+    try:
+        return set(_imp._frozen_module_names())
+    finally:
+        _imp._override_frozen_modules_for_tests(-1)
+
+
+def expand(name, path):
+    """Yield the modules that an --include argument names."""
+    package, star, _ = name.partition(".*")
+    yield package
+    if star:
+        spec = importlib.util.find_spec(package)
+        if spec is None or spec.submodule_search_locations is None:
+            sys.exit(f"cannot include {name}: {package} is not a package")
+        for info in pkgutil.walk_packages(spec.submodule_search_locations,
+                                          package + "."):
+            if not info.name.endswith(".__main__"):
+                yield info.name
+
+
+def report_missing(finder, built_in):
+    """Warn about imports in the app that will fail in the component."""
+    # The standard library has names such as os.path that are not files.
+    known = sys.stdlib_module_names | built_in
+    missing, maybe = finder.any_missing_maybe()
+    for name in sorted({*missing, *maybe}):
+        importers = [
+            importer for importer in finder.badmodules.get(name, ())
+            if (module := finder.modules.get(importer)) and module.__file__
+            and not module.__file__.startswith(STDLIB + "/")
+        ]
+        if importers and name.partition(".")[0] not in known:
+            print(f"warning: {', '.join(sorted(importers))} imports {name}, "
+                  "which was not found", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("app")
+    parser.add_argument("--main", action="store_true",
+                        help="run the app as __main__ instead of importing it")
+    parser.add_argument("--path", action="append", default=[])
+    parser.add_argument("--include", action="append", default=[])
+    parser.add_argument("--extension", action="append", default=[])
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+
+    app_dir, app_file = os.path.split(args.app)
+    path = [app_dir, *args.path, STDLIB]
+    sys.path[:] = path
+    finder = ModuleFinder(
+        path, excludes=["test"],
+        replace_paths=[(entry + "/", "") for entry in path])
+    if args.main:
+        finder.run_script(args.app)
+    else:
+        finder.import_hook(app_file.removesuffix(".py"))
+    for include in IMPORTED_BY_C + args.include:
+        for name in expand(include, path):
+            finder.import_hook(name)
+    report_missing(finder, {"_wit_component", *args.extension})
+
+    skip = frozen_in_libpython()
+    data = bytearray()
+    entries = []
+    for name, module in sorted(finder.modules.items()):
+        if module.__code__ is None or name in skip:
+            continue
+        code = marshal.dumps(module.__code__)
+        is_package = int(module.__path__ is not None)
+        entries.append(f'    {{"{name}", data + {len(data)}, {len(code)}, '
+                       f'{is_package}}},\n')
+        data += code
+
+    with open(f"{args.out}/frozen_app.bin", "wb") as file:
+        file.write(data)
+    with open(f"{args.out}/frozen_app.c", "w", encoding="utf-8") as file:
+        file.write('#include "Python.h"\n\n'
+                   "static const unsigned char data[] = {\n"
+                   '#embed "frozen_app.bin"\n'
+                   "};\n\n"
+                   "const struct _frozen component_frozen_modules[] = {\n")
+        file.writelines(entries)
+        file.write("    {0}\n};\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -81,6 +81,75 @@ wazig build run -Doptimize=ReleaseFast -Dwasmtime-arg=-Sinherit-network \
     -Dwasmtime-arg=-Sallow-ip-name-lookup -- script.py
 ```
 
+### Building Python apps as components
+
+`wazig build component` turns a Python app into one WASI 0.3
+[component](https://component-model.bytecodealliance.org/) that contains Python,
+the app, and every module the app can import. It needs no files at run time:
+
+```shell
+wazig build component -Doptimize=ReleaseFast -Dapp=hello.py
+wasmtime run --config Platforms/WASI/wasmtime.toml zig-out/bin/hello.wasm
+```
+
+To export functions, describe them in
+[WIT](https://component-model.bytecodealliance.org/design/wit.html) and pass
+`-Dwit`. The app then implements a class for each exported interface, from the
+generated `wit_world` package. This is `component/examples/adder/app.py`:
+
+```python
+from wit_world import exports
+
+class Add(exports.Add):
+    def add(self, x: int, y: int) -> int:
+        return x + y
+```
+
+```shell
+cd Platforms/WASI/component/examples/adder
+wazig build component -Doptimize=ReleaseFast -Dapp=app.py -Dwit=wit \
+    -Dcomponent-name=adder --build-file ../../../../../build.zig
+```
+
+Functions that the world imports are in `wit_world.imports`. Run
+`wazig build component-bindings -Dwit=wit` to write the package to
+`zig-out/bindings`, for editors and type checkers.
+
+| WIT | Python |
+| --- | --- |
+| `bool`, integers, floats, `char`, `string` | `bool`, `int`, `float`, `str` |
+| `list<u8>`, other lists, `tuple` | `bytes`, `list`, `tuple` |
+| `option<T>` | the value or `None`, or `Some` if `T` is also an option |
+| `result<T, E>` as a function's result | return `T`, or raise `Err` |
+| other `result<T, E>` | `Ok` or `Err` from `wit_world.types` |
+| `record`, `enum`, `flags` | a dataclass, an `Enum`, a `Flag` |
+| `variant` | one dataclass for each case, such as `Shape_Circle` |
+
+More options:
+
+- `-Dpython-path=DIR` finds modules in another directory.
+- `-Dinclude=NAME` adds a module that is only imported by name at run time, such
+  as with `importlib`. `NAME.*` adds a whole package.
+- `-Dext=fast.c` or `-Dext=fast.zig` compiles an extension module that defines
+  `PyInit_fast`. `component/examples/native` has one of each.
+
+Things to know:
+
+- A function that sleeps, or uses files, directories, or sockets, has to be an
+  `async func` in the WIT. WASI 0.3 stops other functions when they wait. In
+  Python it is still a normal `def`. Commands can always wait.
+- An exception other than `Err` prints a traceback and stops the component.
+- `asyncio.run()` needs `-Sinherit-network`, because the event loop connects a
+  socket to itself.
+- Resources, streams, futures, and maps are not supported yet.
+- Functions that a world exports directly can only use numbers, `bool`, and
+  `char`. Put the others in an interface.
+- With wazig v1.0.0-beta.2, an interface can be encoded wrongly if it gets types
+  from another interface with `use`. If a component does not load, or cannot be
+  linked to another one, define the types in the same interface.
+
+`wazig build component-test` runs the tests and the examples.
+
 ### Development loop
 
 The common way to get started is to first do a full build:

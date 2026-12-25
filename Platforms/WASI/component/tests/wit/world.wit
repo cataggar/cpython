@@ -1,0 +1,62 @@
+package test:types@0.1.0;
+
+interface echo {
+  record point { x: s32, y-pos: f64, tag: option<string> }
+  enum color { red, dark-green }
+  flags access { read, write-all, admin }
+  variant shape { circle(f32), square(point), named(string), nothing }
+  type names = list<string>;
+
+  /// Every "number" at its own width.
+  numbers: func(a: u8, b: s8, c: u16, d: s16, e: u32, f: s32, g: u64, h: s64) -> tuple<u8, s8, u16, s16, u32, s32, u64, s64>;
+  floats: func(a: f32, b: f64) -> tuple<f32, f64>;
+  negate: func(value: bool) -> bool;
+  next-char: func(c: char) -> char;
+  text: func(s: string) -> string;
+  octets: func(data: list<u8>) -> list<u8>;
+  move-point: func(p: point, by: tuple<s32, s32>) -> point;
+  points: func(p: list<point>) -> list<point>;
+  other-color: func(c: color) -> color;
+  permissions: func(a: access) -> access;
+  double-shape: func(s: shape) -> shape;
+  shape-list: func(s: list<shape>) -> list<shape>;
+  sort-names: func(n: names) -> names;
+  nested: func(v: option<option<u32>>) -> option<option<u32>>;
+  results: func(v: list<result<u32, string>>) -> list<result<u32, string>>;
+  divide: func(a: s32, b: s32) -> result<s32, string>;
+  check: func(ok: bool) -> result;
+  many: func(a: string, b: string, c: string, d: string, e: string, f: string, g: string, h: string, i: string) -> string;
+  %lambda: func(%from: u32) -> u32;
+  nothing: func();
+  wait: async func(seconds: f64) -> string;
+  async-result: async func(fail: bool) -> result<list<string>, point>;
+  crash: func();
+}
+
+interface units {
+  enum unit { meter, foot }
+  record length { value: f64, unit: unit }
+}
+
+/// Uses types from another interface, which is not exported itself.
+interface convert {
+  use units.{length, unit};
+
+  to-meters: func(l: length) -> length;
+  parse: func(name: string) -> option<unit>;
+}
+
+world provider {
+  export echo;
+  export convert;
+  export double: func(x: u32) -> u32;
+}
+
+interface suite {
+  run: async func() -> result<string, string>;
+}
+
+world caller {
+  import echo;
+  export suite;
+}

@@ -196,6 +196,7 @@ CLAUDE.local.md
 # Zig build outputs and cache
 /.zig-cache/
 /zig-out/
+/zig-pkg/
 
 #### main branch only stuff below this line, things to backport go above. ####
 # main branch only: ABI files are not checked/maintained.
