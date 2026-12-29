@@ -15,7 +15,7 @@ This branch has no history in common with CPython. It only holds this example.
 2. Download the component (15 MB) with zabt:
 
    ```sh
-   zabt oci pull ghcr.io/wazig-dev/components/python:0.1.1 -o python.wasm
+   zabt oci pull ghcr.io/wazig-dev/visuals-python:0.1.1 -o python.wasm
    ```
 
 3. Open <https://wazig.dev/>, and drag and drop `python.wasm` onto the page.
