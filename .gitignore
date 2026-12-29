@@ -1,0 +1,4 @@
+/cpython/
+/.zig-cache/
+/zig-out/
+*.wasm
