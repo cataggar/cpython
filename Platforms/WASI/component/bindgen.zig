@@ -768,7 +768,7 @@ const Generator = struct {
             const module = if (scope.id.len == 0) "$root" else scope.id;
             try w.print("const task{d} = struct {{\n    extern \"[export]{s}\" fn @\"[task-return]{s}\"(", .{ id, module, name });
             try writeCoreTypes(w, task_results);
-            try w.print(") void;\n}};\n\nexport fn @\"{s}\"(", .{symbol});
+            try w.print(") void;\n}};\n\nexport fn @\"[async-lift-stackful]{s}\"(", .{symbol});
             try writeCoreParams(w, s.params);
             try w.writeAll(") callconv(.c) void {\n");
             // Python runs one call at a time.

@@ -420,7 +420,7 @@ PyThread_exit_thread(void)
 {
     if (!initialized)
         exit(0);
-#if defined(__wasi__)
+#if defined(__wasi__) && !defined(__wasi_cooperative_threads__)
     /*
      * wasi-threads doesn't have pthread_exit right now
      * cf. https://github.com/WebAssembly/wasi-threads/issues/7

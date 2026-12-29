@@ -61,7 +61,7 @@ CPython branches.
 ### Building with wazig
 
 `build.zig` is another way to build for WASI 0.3. It needs only
-[wazig](https://github.com/wazig-dev/wazig) v1.0.0-beta.2 or newer and Wasmtime
+[wazig](https://github.com/wazig-dev/wazig) v1.0.0-beta.3 or newer and Wasmtime
 52 or newer, not the WASI SDK, `make`, or a build Python:
 
 ```shell
@@ -73,6 +73,11 @@ wazig build test -Doptimize=ReleaseFast
 The first command writes `python.wasm`, `libpython.a`, and the headers to
 `zig-out/`. The target is `wasm32-wasip3` unless you pass
 `-Dtarget=wasm64-wasip3`. `wazig build --help` lists the other options.
+
+Threads work too. They are
+[cooperative](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md):
+they share one processor, and Python switches between them as often as
+`sys.setswitchinterval()` says. `-Dcoop-threads=false` builds Python without them.
 
 Sockets and DNS work, but Wasmtime blocks them unless you allow them:
 
@@ -131,6 +136,8 @@ More options:
 - `-Dpython-path=DIR` finds modules in another directory.
 - `-Dinclude=NAME` adds a module that is only imported by name at run time, such
   as with `importlib`. `NAME.*` adds a whole package.
+- `-Dcoop-threads=true` lets the app start threads. The component then needs
+  `-Wcomponent-model-threading` when it runs, which `wasmtime.toml` has.
 - `-Dext=fast.c` or `-Dext=fast.zig` compiles an extension module that defines
   `PyInit_fast`. `component/examples/native` has one of each.
 
@@ -145,9 +152,6 @@ Things to know:
 - Resources, streams, futures, and maps are not supported yet.
 - Functions that a world exports directly can only use numbers, `bool`, and
   `char`. Put the others in an interface.
-- With wazig v1.0.0-beta.2, an interface can be encoded wrongly if it gets types
-  from another interface with `use`. If a component does not load, or cannot be
-  linked to another one, define the types in the same interface.
 
 `wazig build component-test` runs the tests and the examples.
 

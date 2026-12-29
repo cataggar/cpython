@@ -19,7 +19,7 @@ concurrency:
 
 env:
   GHR_VERSION: "v0.11.1"
-  WAZIG_VERSION: "v1.0.0-beta.2"
+  WAZIG_VERSION: "v1.0.0-beta.3"
   WASMTIME_VERSION: "v52.0.0"
 
 jobs:
@@ -82,6 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           wazig build component-test -Doptimize=ReleaseFast
+          wazig build component-test -Dcoop-threads=false -Doptimize=ReleaseFast
 
       - name: Package release archive (.tar.zst + .tar.zst.ghr)
         shell: bash
