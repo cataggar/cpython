@@ -15,10 +15,10 @@ This branch has no history in common with CPython. It only holds this example.
 2. Download the component (15 MB) with zabt:
 
    ```sh
-   zabt oci pull ghcr.io/wazig-dev/visuals-python:0.1.1 -o python.wasm
+   zabt oci pull ghcr.io/wazig-dev/visuals-python:0.1.1 -o visuals-python.wasm
    ```
 
-3. Open <https://wazig.dev/>, and drag and drop `python.wasm` onto the page.
+3. Open <https://wazig.dev/>, and drag and drop `visuals-python.wasm` onto the page.
 
 Push the dots with the pointer, or press. The sliders change their number, size, and movement. You can put other visuals below, or the Kaleidoscope on top.
 
