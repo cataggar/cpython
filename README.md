@@ -6,10 +6,10 @@ This branch has no history in common with CPython. It only holds this example.
 
 ## Try it
 
-1. Download `python.wasm` (15 MB) with [oras](https://oras.land/):
+1. Download `python.wasm` (15 MB) with [zabt](https://github.com/wazig-dev/zabt):
 
    ```sh
-   oras pull ghcr.io/wazig-dev/components/python:0.1.0
+   zabt oci pull ghcr.io/wazig-dev/components/python:0.1.1 -o python.wasm
    ```
 
 2. Open <https://wazig.dev/> and drop the file on the stage, or use "Choose a .wasm file" in the Gallery tab.
