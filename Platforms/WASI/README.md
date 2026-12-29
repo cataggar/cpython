@@ -156,6 +156,8 @@ Things to know:
 - With wazig v1.0.0-beta.2, an interface can be encoded wrongly if it gets types
   from another interface with `use`. If a component does not load, or cannot be
   linked to another one, define the types in the same interface.
+- Components that export an `async func` need a wazig release after
+  v1.0.0-beta.2.
 
 `wazig build component-test` runs the tests and the examples.
 
