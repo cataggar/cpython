@@ -19,7 +19,7 @@ concurrency:
 
 env:
   GHR_VERSION: "v0.11.1"
-  WAZIG_VERSION: "v1.0.0-beta.2"
+  WAZIG_VERSION: "v1.0.0-beta.3"
   WASMTIME_VERSION: "v52.0.0"
 
 jobs:

@@ -61,7 +61,7 @@ CPython branches.
 ### Building with wazig
 
 `build.zig` is another way to build for WASI 0.3. It needs only
-[wazig](https://github.com/wazig-dev/wazig) v1.0.0-beta.2 or newer and Wasmtime
+[wazig](https://github.com/wazig-dev/wazig) v1.0.0-beta.3 or newer and Wasmtime
 52 or newer, not the WASI SDK, `make`, or a build Python:
 
 ```shell
@@ -77,8 +77,7 @@ The first command writes `python.wasm`, `libpython.a`, and the headers to
 Threads work too. They are
 [cooperative](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md):
 they share one processor, and Python switches between them as often as
-`sys.setswitchinterval()` says. They need a wazig release after v1.0.0-beta.2.
-With that one, pass `-Dcoop-threads=false`.
+`sys.setswitchinterval()` says. `-Dcoop-threads=false` builds Python without them.
 
 Sockets and DNS work, but Wasmtime blocks them unless you allow them:
 
@@ -153,11 +152,6 @@ Things to know:
 - Resources, streams, futures, and maps are not supported yet.
 - Functions that a world exports directly can only use numbers, `bool`, and
   `char`. Put the others in an interface.
-- With wazig v1.0.0-beta.2, an interface can be encoded wrongly if it gets types
-  from another interface with `use`. If a component does not load, or cannot be
-  linked to another one, define the types in the same interface.
-- Components that export an `async func` need a wazig release after
-  v1.0.0-beta.2.
 
 `wazig build component-test` runs the tests and the examples.
 
